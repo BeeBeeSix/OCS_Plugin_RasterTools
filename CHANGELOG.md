@@ -12,6 +12,25 @@ del rilascio.
 
 ## [Non rilasciato]
 
+## [0.12.0] - 2026-11-30
+### Modificato
+- Ricompilato per Open CAD Studio v2026.48 (API plugin 33)
+
+### Aggiunto
+- Ubicazione geografica con **punto di progetto**: quando `GEOGRAPHICLOCATION` collega un punto del disegno
+  (punto di progetto) a una posizione reale (punto di riferimento, con eventuale nord ruotato e scala delle
+  unità), il posizionamento da file world / GeoTIFF (`RT_ATTACH` modo File world, `RT_FOLDER`, `RT_WORLD`) e le
+  mappe base (`RT_OSM`) vengono convertiti nelle coordinate locali del disegno. Prima si usavano le coordinate
+  reali così com'erano, e immagini e mappe base finivano lontano dal disegno quando il punto di progetto non
+  coincideva con il punto di riferimento. L'area scelta in `RT_OSM` viene convertita in coordinate reali per lo
+  scaricamento e la mappa torna sull'area scelta; la finestra mostra coordinate reali.
+- `RT_GEO [ON|OFF]`: mostra la corrispondenza attiva e disattiva/riattiva la correzione.
+- `RT_GLRP`: imposta l'ubicazione geografica del disegno in una finestra (codice EPSG, coordinate reali Est / Nord
+  del punto di progetto, coordinate del punto di progetto nel disegno e angolo del nord facoltativo), o da riga di
+  comando (`RT_GLRP 2193 1684395 6100095`).
+- Nuovo gruppo **Ubicazione** nella barra (`RT_GLRP`, `RT_GEO`). I comandi dei plugin compaiono nel completamento
+  automatico dalla barra, quindi `RT_GEO` / `RT_GLRP` ora si trovano.
+
 ## [0.11.0] - 2026-11-23
 ### Modificato
 - Ricompilato per Open CAD Studio v2026.47 (API plugin 28)

@@ -1,6 +1,6 @@
 [package]
 name = "opencad-raster-plugin"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 description = "Raster Tools add-on for Open CAD Studio — rectangular clip / hole / split, resize (drag, size, DPI), relink and find moved GIF/JPG/PNG/BMP/TIFF/WebP images."
 license = "GPL-3.0-only"
@@ -23,8 +23,9 @@ crate-type = ["cdylib", "rlib"]
 # tag's commit (`git ls-remote --tags https://github.com/HakanSeven12/OpenCADStudio`)
 # and update `api_version` in plugin.toml to the API_VERSION it exports.
 
-# v2026.47 release tag commit (Plugin API 28).
-ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "8e5f39f6ee0468a7e29260d57b5390d7d01207e8", features = ["host"] }
+  # v2026.48 (Plugin API 33)
+  ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "fe7adfcef1475a785961500cdce7965ce2fb0a2a", features = ["host"] }
+  # plugin.toml: api_version = 33
 
 serde_json = "1"
 # Decode the image files (same decoders as Open CAD Studio) and write the

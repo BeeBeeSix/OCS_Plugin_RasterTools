@@ -11,6 +11,25 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-30
+### Changed
+- Rebuilt for Open CAD Studio v2026.48 (plugin API 33)
+
+### Added
+- Geographic location with a **design point**: when `GEOGRAPHICLOCATION` pins a drawing point (design
+  point) to a real position (reference point, optionally with a turned north and a unit scale), world-file
+  / GeoTIFF placement (`RT_ATTACH` World file mode, `RT_FOLDER`, `RT_WORLD`) and base maps (`RT_OSM`) are
+  now converted to the drawing's local coordinates. Previously the real coordinates were used as they
+  were, so images and base maps landed far from the drawing whenever the design point was not the
+  reference point. The picked `RT_OSM` area is converted to real coordinates for the download and the map is
+  placed back on the picked area; the dialog shows real coordinates.
+- `RT_GEO [ON|OFF]`: shows the active mapping and switches the adjustment off and on.
+- `RT_GLRP`: sets the drawing's geographic location in a dialog (EPSG code, the real Easting / Northing of the
+  design point, the design point's drawing coordinates and an optional north angle), or from the command line
+  (`RT_GLRP 2193 1684395 6100095`).
+- New ribbon group **Location** (`RT_GLRP`, `RT_GEO`). Plugin commands are listed in the command line's
+  autocomplete from the ribbon tools, so `RT_GEO` / `RT_GLRP` are now discoverable.
+
 ## [0.11.0] - 2026-11-23
 ### Changed
 - Rebuilt for Open CAD Studio v2026.47 (plugin API 28)
