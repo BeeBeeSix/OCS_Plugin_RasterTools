@@ -1,7 +1,7 @@
 # opencad-raster-plugin — Raster Tools for Open CAD Studio
 
 **English** · [Italiano](README.it.md)
-- Rebuilt for Open CAD Studio v2026.47 (plugin API 28)
+- Rebuilt for Open CAD Studio v2026.48 (plugin API 33)
 
 **Issue with 2026.46** - Image Transparency by color doesn't trigger a reload (reports 'stale'). 
 Close drawing - reopen and if transparency is not shown use the RT_ALPHAON command
@@ -21,6 +21,12 @@ in DWG/DXF drawings:
 - **place it by its world file** (`.pgw`, `.tfw`, `.jgw`… beside the image — no click),
   or **georeference** it with **two points** (move, turn and scale at once),
   **rotate** it, send it **behind** the drawing;
+- **follow the drawing's geographic location**: when `GEOGRAPHICLOCATION` pins a design
+  point to a real reference point, world-file images and `RT_OSM` base maps are placed in
+  the drawing's local coordinates automatically (`RT_GEO` shows / switches it), and
+  `RT_GLRP` sets that location itself (EPSG code + the real coordinates of the design point);
+- **base maps from more sources** (`RT_OSM`): XYZ tile servers, **LINZ aerial imagery as COG**, **PMTiles** (Protomaps) and
+  **MBTiles** files, raster or vector;
 - **clip** an image (keep the inside), cut a **hole** (hide the inside) or
   **split a piece** off into a new image you can move — with a **rectangle**,
   a **polygon** drawn by clicks, or an existing **closed polyline**, circle or

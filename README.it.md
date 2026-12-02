@@ -1,7 +1,7 @@
 # opencad-raster-plugin — Raster Tools per Open CAD Studio
 
 [English](README.md) · **Italiano**
-- Rebuilt for Open CAD Studio v2026.47 (plugin API 28)
+- Rebuilt for Open CAD Studio v2026.48 (plugin API 33)
 
 **Problema con la versione 2026.46** - La trasparenza dell'immagine per colore non attiva il ricaricamento (segnala 'obsoleto' / 'stale').
 Chiudi il disegno - riaprilo e, se la trasparenza non viene visualizzata, usa il comando RT_ALPHAON
@@ -20,6 +20,12 @@ TIFF e WebP nei disegni DWG/DXF:
   a schermo, per larghezza, a DPI con la **scala della mappa** o 1 pixel = 1 unità;
 - **georeferenziarla** con **due punti** (sposta, ruota e scala in un colpo),
   **ruotarla**, portarla **dietro** al disegno;
+- **segue l'ubicazione geografica del disegno**: quando `GEOGRAPHICLOCATION` collega un
+  punto di progetto a un punto di riferimento reale, le immagini con file world e le mappe
+  base di `RT_OSM` vengono posizionate nelle coordinate locali del disegno (`RT_GEO`), e
+  `RT_GLRP` imposta l'ubicazione stessa (codice EPSG + coordinate reali del punto di progetto);
+- **mappe base da più sorgenti** (`RT_OSM`): server di tessere XYZ, **immagini aeree LINZ in COG**, **PMTiles** (Protomaps)
+  e file **MBTiles**, raster o vettoriali;
 - **ritagliare** un'immagine (tenere l'interno), fare un **foro** (nascondere
   l'interno) o **separare un pezzo** in una nuova immagine da spostare, con un
   **rettangolo**, un **poligono** disegnato a clic o una **polilinea chiusa**,
