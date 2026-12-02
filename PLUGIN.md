@@ -46,6 +46,8 @@ choice is kept in `rastertools-lang.txt` in Open CAD Studio's settings folder.
 | `RT_ALIGN` | Position › Align 2 points | **Georeferencing**: pick the image, click a recognisable point on it and the point where it must go, then a second point (far from the first) and its target. The image moves, turns and scales so both points land exactly (orange preview). **Enter** after the first pair moves it only. |
 | `RT_WORLD` | Position › From world file | Puts the selected images (or the one you click) where their **world file** says — `.pgw` `.tfw` `.jgw` `.gfw` `.bpw` `.wld` beside the image, same name. Position, pixel size and rotation come from the six lines; the clip is kept. The same data is used by **Insert image › World file**, which places a new image with no click. | **GeoTIFF**: for `.tif`/`.tiff` the position is read from the tags in the file header (pixel scale + tiepoint, or a transformation matrix; classic and BigTIFF); the `.tfw` is only used when the TIFF has no geo tags.
 | `RT_OSM [<EPSG> [pixel] [max-tiles]]` | Insert › Base map | Select a **closed polyline rectangle**, run the command and give the drawing's **EPSG code** (UTM 32610 = zone 10N, 2193 = NZTM, …). The plugin downloads OpenStreetMap tiles for that area, reprojects them (Web Mercator → your CRS) into a north-up raster, writes `osm_epsg…png` + `.pgw` beside the drawing and inserts it on layer `OSM`, behind the drawing, with the "© OpenStreetMap contributors" credit. Pixel size: automatic (finest within the tile cap, 64 by default) or your value. The tile URL is configurable (`{z}/{x}/{y}`); respect the tile server's usage policy. Tiles are cached for 7 days. |
+| `RT_GLRP [EPSG E N [X Y [north°]]]` | Location › Set location | **Sets the drawing's geographic location** in a dialog: the EPSG code, the real Easting / Northing of the design point, the design point's drawing coordinates (default `0, 0`) and an optional north angle (degrees counter-clockwise from drawing +Y). The dialog starts from the drawing's current location. Typed numbers accept `1684395.5`, `1 684 395.5`, `1,684,395.5` and a decimal comma. From the command line: `RT_GLRP 2193 1684395 6100095`. Undo works as for `GEOGRAPHICLOCATION`. Images already in the drawing are not moved (run `RT_WORLD`). |
+| `RT_GEO [ON\|OFF]` | Location › Location status | Shows whether images and base maps follow the drawing's **geographic location** (`GEOGRAPHICLOCATION`), and what that location is. `OFF` returns to raw coordinates for the session. See *Geographic location and design point* below. |
 | `RT_FOLDER <file or folder>` | Insert › Insert folder | Pick any image in a folder: **every** raster image there is inserted at the position of its world file, on layer RASTER (created if missing), behind the drawing, then zoom extents. Images with no world file, or already in the drawing, are skipped and listed. One undo step. |
 | `RT_ROTATE` | Position › Rotate | Pick the image, click the **centre of rotation**, then a **reference point** on the image and the **new direction** of that reference (aligns the image to a line). **Enter** at the centre or reference step asks for an **exact angle** (positive = counter-clockwise; around the image centre if no centre was clicked). |
 | `RT_BACK` | Position › Send behind | Puts the selected images (or the one you pick) **behind** the drawing, with the host command `DRAWORDER BACK`. `RT_ATTACH` does it by itself for new images. |
@@ -127,6 +129,106 @@ does it when a `v*` tag is pushed) and install it from
 Compatibility: Plugin API 23, Open CAD Studio v2026.46 (for v2026.45 use plugin 0.10.2). For a later CAD release
 set `rev` in `Cargo.toml` to its tag's commit and `api_version` in
 `plugin.toml`.
+
+## Geographic location and design point
+
+`GEOGRAPHICLOCATION` can pin a point of the drawing — the **design point**, in drawing
+coordinates — to a real position in the coordinate system — the **reference point**
+(easting / northing). For example EPSG:2193 with design point `0, 0` and reference point
+`1684395, 6100095` makes drawing `0, 0` the real position `E 1684395 N 6100095`.
+
+When such a location is set, the drawing's coordinates are *local*, so `RT_OSM`, `RT_ATTACH`
+(World file mode), `RT_FOLDER` and `RT_WORLD` convert between the two:
+
+- **World files / GeoTIFF** hold real coordinates. The image is placed at its real position
+  *minus* the reference point *plus* the design point, with its pixel size and rotation
+  following the drawing's north direction and units.
+- **RT_OSM**: the rectangle you pick is converted to real coordinates (that is what is
+  downloaded), and the map is placed back on exactly the area you picked. The dialog shows
+  the area in real coordinates. "Pixel size in units" is in drawing units.
+
+The mapping is `real = reference + scale · rotate(drawing − design)`, where the rotation comes
+from the location's **north direction** and `scale` is CRS units per drawing unit (the
+location's unit scale, in metres per drawing unit, divided by the CRS's metres per unit).
+With the default north (drawing +Y) and a metre drawing in a metre CRS it is a pure shift.
+
+Notes
+
+- It applies only when the drawing's location is a **projected** CRS with an EPSG code, and for
+  `RT_OSM` only when the EPSG code in the dialog is the drawing's own (a different code cannot
+  use the drawing's design / reference points; coordinates are then used as they are).
+- Nothing changes when the design point equals the reference point (no shift) and north and
+  units are the defaults — including drawings with no geographic location.
+- The projection's grid scale factor, sea-level correction and convergence are not modelled.
+- `RT_GLRP` sets the location itself (EPSG code + the real coordinates of the design point), so no other plugin is needed.
+- `RT_GEO` prints the active mapping; `RT_GEO OFF` gives the previous behaviour (raw
+  coordinates) until you turn it `ON` again.
+- Images already in the drawing are not moved; run `RT_WORLD` on them to re-place them.
+
+## More base-map sources: COG, MBTiles, PMTiles
+
+The dialog's source can be any of these — pick a preset or choose **Custom** and type in the source field:
+
+| Type in the source field | Source |
+|---|---|
+| `https://…/{z}/{x}/{y}.png` | XYZ tile server (OpenStreetMap, Esri, USGS…), as before |
+| `C:\maps\nz.mbtiles` | **MBTiles** file, raster or vector (local file) |
+| `https://…/area.pmtiles` or `C:\maps\area.pmtiles` | **PMTiles** archive, raster or vector (URL or file) |
+| `https://…/AY30_1000_0101.tiff` or a local `.tif` | one **Cloud-Optimized GeoTIFF** (COG) |
+| `https://…/collection.json`, `…/catalog.json` | **STAC** item / survey / catalog of COGs (e.g. LINZ) |
+
+All of them end the same way as every base map: a PNG + world file beside the drawing, inserted on layer `BASEMAP`
+(OSM on `OSM`), with a credit line, placed through the drawing's geographic location (`RT_GLRP` / `RT_GEO`).
+
+### COG — LINZ New Zealand aerial imagery (NZTM2000, EPSG:2193)
+
+Preset **LINZ New Zealand aerial imagery**. LINZ publishes its imagery as one COG per map-sheet tile on the public
+AWS bucket `nz-imagery` (no key, no login), described by a STAC catalog. Type part of a survey name in the
+**Survey filter** box — for example `auckland 0.075m`, `wellington 2021`, `canterbury 0.3m` — and RT_OSM:
+
+1. reads the catalog and keeps the surveys whose name contains **all** your words,
+2. checks which of them cover the picked area (a collection's extent),
+3. takes the **finest, then newest** one (it tells you which, and which others also matched),
+4. finds the tiles of that survey that intersect the area and reads **only the needed bytes** of each with HTTP
+   range requests, from the overview that matches the pixel size,
+5. resamples them into the drawing's coordinate system (EPSG:2193 drawings need no reprojection).
+
+The first time you use a survey its tile index is read (hundreds of small requests); it is cached for a week.
+To use a particular survey, give its `collection.json` URL as a custom source instead of the catalog. A direct link
+to one `.tiff` works too, as does a local `.tif`.
+
+Supported: TIFF and BigTIFF; tiled 8-bit gray / RGB / RGBA; WebP (what LINZ uses), JPEG, LZW and Deflate
+compression (with the horizontal predictor); overviews; EPSG-coded projected or geographic georeferencing, axis-aligned.
+Not supported (a clear message is shown): strips, 16-bit or float data, palette, ZSTD/LZMA, rotated rasters.
+"Maximum number of tiles" is per COG file: a coarser overview is used when the area would need more. LINZ imagery is
+licensed CC BY 4.0 — the credit line is added.
+
+### PMTiles — Protomaps basemap
+
+Preset **Protomaps basemap** (the public demo archive `https://demo-bucket.protomaps.com/v4.pmtiles`, worldwide, zooms
+0-15; Protomaps says it is occasionally unavailable and that you should host your own for anything permanent — a
+PMTiles file you extract with the `pmtiles` tool or download from protomaps.com works the same way). Only the tiles that
+are needed are fetched with range requests. Gzip-compressed (what Protomaps writes) and uncompressed archives work;
+brotli / zstd give a clear error.
+
+Protomaps tiles are **vector**: they are drawn with a fixed light style — land use and cover, water, buildings,
+roads by class (with casings), rail, boundaries. **No labels, icons or fonts.** The vector data has no resolution of
+its own, so the map stays sharp beyond the archive's last zoom (the deepest tile is drawn larger). Map data is ODbL:
+© OpenStreetMap contributors (the credit line comes from the archive's metadata). A raster PMTiles (PNG / JPEG / WebP)
+is used as it is.
+
+### MBTiles — e.g. the KlokanTech / MapTiler sample files
+
+Download the `.mbtiles` file first (they are large), choose **Custom** and type its path. Raster files (PNG / JPEG / WebP
+tiles) and vector files (OpenMapTiles schema, `pbf`, gzip) are both read; the TMS row numbering is handled (and
+`scheme=xyz` is honoured). The credit line comes from the file's `attribution` metadata.
+
+### Notes
+
+- For MBTiles and PMTiles the zoom is limited to what the file contains (raster) — tiles the file lacks stay transparent.
+- COG, PMTiles and MBTiles content is read from the source each time; only XYZ tiles and STAC records are cached.
+- File names carry the source: `osm_`, `map_` (other XYZ), `cog_`, `pm_`, `mb_`.
+- Check the licence of anything you download or serve.
 
 ## Other tile sources for RT_OSM (aerials)
 

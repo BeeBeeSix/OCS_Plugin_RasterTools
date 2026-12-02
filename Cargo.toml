@@ -23,10 +23,14 @@ crate-type = ["cdylib", "rlib"]
 # tag's commit (`git ls-remote --tags https://github.com/HakanSeven12/OpenCADStudio`)
 # and update `api_version` in plugin.toml to the API_VERSION it exports.
 
+  # commit 06664a89e8dc (Plugin API 35)
+  ocs_plugin_api = { git = "https://github.com/BeeBeeSix/MyOpenCADStudio", rev = "06664a89e8dc8352cf8b666320388b0a9f67c132", features = ["host"] }
+
   # v2026.48 (Plugin API 33)
-  ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "fe7adfcef1475a785961500cdce7965ce2fb0a2a", features = ["host"] }
+  #ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "fe7adfcef1475a785961500cdce7965ce2fb0a2a", features = ["host"] }
   # plugin.toml: api_version = 33
 
+  
 serde_json = "1"
 # Decode the image files (same decoders as Open CAD Studio) and write the
 # transparent PNG copy for RT_TRANSP.
@@ -35,6 +39,16 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 proj4rs = { version = "0.3", features = ["crs-definitions"] }
 # RT_OSM: download web-map tiles (same TLS setup as Open CAD Studio itself).
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+
+# RT_OSM sources beyond XYZ tiles:
+#  flate2   - gzip (PMTiles directories / vector tiles) and zlib/deflate (TIFF tiles)
+#  weezl    - TIFF LZW
+#  rusqlite - MBTiles (a SQLite file), SQLite compiled in
+#  tiny-skia- draws Mapbox vector tiles (Protomaps PMTiles) into a raster
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+weezl = "0.1"
+rusqlite = { version = "0.37", default-features = false, features = ["bundled"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std"] }
 
 [profile.release]
 lto = "thin"

@@ -74,6 +74,48 @@ Se gli script sono disattivati (`SCRIPTCOMMANDS`) il plugin stampa la riga
 esatta da eseguire a mano. Per percorsi relativi o assoluti usare
 `XREF Pathtype`.
 
+## Ubicazione geografica e punto di progetto
+
+`GEOGRAPHICLOCATION` può collegare un punto del disegno — il **punto di progetto**, in
+coordinate del disegno — a una posizione reale nel sistema di coordinate — il **punto di
+riferimento** (Est / Nord). Esempio: EPSG:2193 con punto di progetto `0, 0` e punto di
+riferimento `1684395, 6100095` fa del punto `0, 0` del disegno la posizione reale
+`E 1684395 N 6100095`.
+
+Con un'ubicazione così impostata le coordinate del disegno sono *locali*, e `RT_OSM`,
+`RT_ATTACH` (modo File world), `RT_FOLDER` e `RT_WORLD` convertono da una all'altra:
+
+- **File world / GeoTIFF** contengono coordinate reali: l'immagine va nella sua posizione
+  reale *meno* il punto di riferimento *più* il punto di progetto; dimensione del pixel e
+  rotazione seguono la direzione del nord e le unità del disegno.
+- **RT_OSM**: il rettangolo scelto viene convertito in coordinate reali (è quello che si
+  scarica) e la mappa torna esattamente sull'area scelta. La finestra mostra l'area in
+  coordinate reali; «Dimensione pixel in unità» è in unità del disegno.
+
+La corrispondenza è `reale = riferimento + scala · ruota(disegno − progetto)`; la rotazione
+viene dalla **direzione del nord** dell'ubicazione, la scala è unità del sistema per unità
+del disegno. Con nord predefinito (+Y) e disegno in metri è un semplice spostamento.
+
+`RT_GEO` mostra la corrispondenza attiva; `RT_GLRP` imposta l'ubicazione stessa: una finestra chiede il codice EPSG e le coordinate reali (Est / Nord) del punto di progetto, con X / Y del punto di progetto (predefinito `0, 0`) e un angolo del nord facoltativo; da riga di comando: `RT_GLRP 2193 1684395 6100095`. `RT_GEO OFF` torna al comportamento precedente
+(coordinate reali senza correzione) finché non si dà `RT_GEO ON`. Vale solo per un CRS
+**proiettato** con codice EPSG e, per `RT_OSM`, solo se l'EPSG della finestra è quello del
+disegno. Le immagini già presenti non si spostano: usare `RT_WORLD` per riposizionarle.
+
+## Altre sorgenti per RT_OSM: COG, MBTiles, PMTiles
+
+Il campo «sorgente» della finestra accetta: un URL di tessere `{z}/{x}/{y}` (come prima); un file **.mbtiles**
+(raster o vettoriale, locale); un archivio **.pmtiles** (URL o file, raster o vettoriale); un **COG** (`.tif` / `.tiff`,
+URL o file); un documento **STAC** (`.json`: elemento, rilievo o catalogo di COG).
+
+- **LINZ (Nuova Zelanda, NZTM EPSG:2193)**: preset «LINZ New Zealand aerial imagery». Scrivi parte del nome del
+  rilievo nel campo «Filtro rilievo» (es. `auckland 0.075m`): viene scelto il rilievo più fine e recente che copre
+  l'area e si leggono **solo i byte necessari** dei COG (WebP, JPEG, LZW, Deflate; con overview). CC BY 4.0.
+- **Protomaps (PMTiles, vettoriale)**: disegnato con uno stile fisso (uso del suolo, acqua, edifici, strade, ferrovie,
+  confini; **senza etichette**); resta nitido anche oltre l'ultimo livello dell'archivio. Dati ODbL © OpenStreetMap.
+- **MBTiles** (es. file di esempio KlokanTech / MapTiler): scarica il file e indica il percorso con «Altro».
+
+Dettagli e limiti in `PLUGIN.md` (inglese).
+
 ## Comandi di applicazione (script)
 
 Gli strumenti interattivi finiscono passando all'host una riga di comando

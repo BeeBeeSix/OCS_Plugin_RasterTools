@@ -153,6 +153,12 @@ fn count_at(ext: (f64, f64, f64, f64), z: u8) -> u32 {
 }
 
 pub fn plan(crs: &Crs, j: &Job) -> Result<Plan, String> {
+    plan_with(crs, j, 0, MAX_ZOOM)
+}
+
+/// Like [`plan`], for a tile source that only has zooms `zoom_min..=zoom_max` (tile archives).
+pub fn plan_with(crs: &Crs, j: &Job, zoom_min: u8, zoom_max: u8) -> Result<Plan, String> {
+    let zoom_max = zoom_max.min(MAX_ZOOM);
     let (de, dn) = (j.e1 - j.e0, j.n1 - j.n0);
     if !(de.is_finite() && dn.is_finite() && de > 0.0 && dn > 0.0) {
         return Err("the rectangle has no area".into());
@@ -165,13 +171,16 @@ pub fn plan(crs: &Crs, j: &Job) -> Result<Plan, String> {
     let wanted = match j.pixel {
         Some(p) if p > 0.0 => {
             let z = (156_543.033_928_041 * lat_c.to_radians().cos() / p).log2().ceil();
-            z.clamp(0.0, f64::from(MAX_ZOOM)) as u8
+            z.clamp(0.0, f64::from(zoom_max)) as u8
         }
-        _ => MAX_ZOOM,
+        _ => zoom_max,
     };
     let mut zoom = wanted;
-    while zoom > 0 && count_at(ext, zoom) > max_tiles {
+    while zoom > zoom_min && count_at(ext, zoom) > max_tiles {
         zoom -= 1;
+    }
+    if zoom_min > 0 && zoom == zoom_min && count_at(ext, zoom) > max_tiles {
+        notes.push(format!("this source starts at zoom {zoom_min}, so the {max_tiles}-tile cap is exceeded ({} tiles)", count_at(ext, zoom)));
     }
     if zoom < wanted {
         notes.push(format!("detail limited to zoom {zoom} by the {max_tiles}-tile cap (raise it, or pick a smaller area)"));
@@ -317,7 +326,7 @@ pub fn render(crs: &Crs, p: &Plan, m: &Mosaic) -> Vec<u8> {
 
 // ── Network (tile download with an on-disk cache) ───────────────────────────
 
-fn user_agent() -> String {
+pub(crate) fn user_agent() -> String {
     format!(
         "OpenCADStudio-RasterPlugin/{} (base-map import; +https://github.com/BeeBeeSix/OCS_Plugin_RasterTools)",
         env!("CARGO_PKG_VERSION")
@@ -399,10 +408,15 @@ pub fn is_esri(template: &str) -> bool {
 
 /// Tile-source presets shown in the dialog: (label, URL template). A last
 /// "custom" entry (index `PRESETS.len()`) uses the URL text field.
-pub const PRESETS: [(&str, &str); 3] = [
+pub const LINZ_CATALOG: &str = "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/catalog.json";
+pub const PROTOMAPS_DEMO: &str = "https://demo-bucket.protomaps.com/v4.pmtiles";
+
+pub const PRESETS: [(&str, &str); 5] = [
     ("OpenStreetMap (map)", OSM_URL),
     ("Esri World Imagery (aerial)", "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"),
     ("USGS Imagery (US aerial, NAIP)", "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"),
+    ("LINZ New Zealand aerial imagery (COG, NZTM - type a survey in the filter)", LINZ_CATALOG),
+    ("Protomaps basemap (PMTiles, vector, worldwide)", PROTOMAPS_DEMO),
 ];
 
 /// Index of the preset whose URL is `url`, or the "custom" index.
@@ -539,7 +553,11 @@ pub fn layer_name(template: &str) -> &'static str {
 
 /// File-name stem: `<osm|map>_epsg<code>_z<zoom>_<E>_<N>`.
 pub fn file_stem(template: &str, epsg: u16, p: &Plan) -> String {
-    let pre = if is_osm(template) { "osm" } else { "map" };
+    file_stem_with(if is_osm(template) { "osm" } else { "map" }, epsg, p)
+}
+
+/// File-name stem with an explicit source tag (`osm`, `map`, `cog`, `pm`, `mb`).
+pub fn file_stem_with(pre: &str, epsg: u16, p: &Plan) -> String {
     format!("{pre}_epsg{epsg}_z{}_{}_{}", p.zoom, p.e0.round() as i64, (p.n_top - f64::from(p.height) * p.pixel).round() as i64)
 }
 

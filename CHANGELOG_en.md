@@ -11,10 +11,6 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-11-30
-### Changed
-- Rebuilt for Open CAD Studio v2026.48 (plugin API 33)
-
 ### Added
 - Geographic location with a **design point**: when `GEOGRAPHICLOCATION` pins a drawing point (design
   point) to a real position (reference point, optionally with a turned north and a unit scale), world-file
@@ -27,6 +23,15 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 - `RT_GLRP`: sets the drawing's geographic location in a dialog (EPSG code, the real Easting / Northing of the
   design point, the design point's drawing coordinates and an optional north angle), or from the command line
   (`RT_GLRP 2193 1684395 6100095`).
+- `RT_OSM` base maps from three more kinds of source, chosen by what is typed in the source field:
+  **COG** (Cloud-Optimized GeoTIFF, URL or file — HTTP range requests, only the needed tiles; TIFF/BigTIFF, WebP / JPEG /
+  LZW / Deflate, overviews, reprojection into the drawing's CRS), with **STAC** resolution so a LINZ survey can be picked
+  by keyword (`auckland 0.075m`) and its tiles selected for the area (preset *LINZ New Zealand aerial imagery*, EPSG:2193,
+  CC BY 4.0); **PMTiles** v3 (URL or file, gzip, raster or vector; preset *Protomaps basemap*); **MBTiles** (local file,
+  raster or OpenMapTiles vector, TMS rows). Vector tiles are drawn in a fixed light style (no labels) and stay sharp
+  beyond the archive's last zoom (overzoom). Dependencies added: `rusqlite` (SQLite compiled in), `tiny-skia`, `flate2`,
+  `weezl`. Tests use files written by GDAL, the official `pmtiles` writer, sqlite3 and mapbox-vector-tile
+  (`tests/data/make_fixtures.py`).
 - New ribbon group **Location** (`RT_GLRP`, `RT_GEO`). Plugin commands are listed in the command line's
   autocomplete from the ribbon tools, so `RT_GEO` / `RT_GLRP` are now discoverable.
 

@@ -329,6 +329,153 @@ fn fmt_len(v: f64) -> String {
     if s.is_empty() || s == "-" { "0".into() } else { s.to_string() }
 }
 
+// ── Geographic location (design point) ──────────────────────────────────────
+
+/// Drawing ↔ CRS frame of the drawing's geographic location, when it moves
+/// things (design point other than the reference point, turned north, or a
+/// unit scale) and `RT_GEO OFF` has not been given.
+///
+/// `epsg` is the CRS the coordinates are in, when known. A different CRS than
+/// the drawing's cannot use the drawing's design / reference points, so there
+/// is no frame then. World files carry no CRS: pass `None` to assume the
+/// drawing's own.
+fn geo_frame(host: &dyn HostApi, epsg: Option<u16>) -> Option<crate::geoframe::GeoFrame> {
+    let (code, frame) = crate::geo::active_frame(host.document())?;
+    match epsg {
+        Some(e) if e != code => None,
+        _ => Some(frame),
+    }
+}
+
+// ── RT_GLRP: set the geographic location (EPSG + design / reference point) ──
+
+/// What the RT_GLRP dialog answered (or why it could not be understood).
+pub struct GlrpAnswer {
+    pub epsg: u16,
+    /// Design point, drawing XY (usually 0, 0).
+    pub design: [f64; 2],
+    /// The same point in the CRS: easting, northing.
+    pub reference: [f64; 2],
+    /// North direction, degrees counter-clockwise from drawing +Y.
+    pub north_deg: f64,
+}
+
+static GLRP_ANSWER: Mutex<Option<Result<GlrpAnswer, String>>> = Mutex::new(None);
+
+pub fn set_glrp_answer(a: Result<GlrpAnswer, String>) {
+    *GLRP_ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some(a);
+}
+
+/// Dialog defaults: the drawing's current location when it has one, else the
+/// last EPSG code used by `RT_OSM` and a design point of 0, 0.
+fn glrp_defaults(host: &dyn HostApi) -> (u16, [f64; 2], [f64; 2], f64, Option<String>) {
+    if let Some((code, f)) = crate::geo::drawing_geodata(host.document()) {
+        let deg = (-f.north[0]).atan2(f.north[1]).to_degrees();
+        return (code, f.design, f.reference, deg, Some(f.describe()));
+    }
+    (osm_defaults().0, [0.0, 0.0], [0.0, 0.0], 0.0, None)
+}
+
+/// `RT_GLRP` — set the drawing's geographic location: opens a dialog for the
+/// EPSG code and the real coordinates of the design point. Also usable from
+/// the command line: `RT_GLRP <EPSG> <E> <N> [<X> <Y> [<north°>]]`.
+fn glrp_command(host: &mut dyn HostApi, args: &[&str]) {
+    if args.first().copied() == Some("@") {
+        let answer = GLRP_ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match answer {
+            Some(Ok(a)) => glrp_apply(host, &a),
+            Some(Err(e)) => host.push_error(&format!("RT_GLRP: {e}")),
+            None => host.push_error("RT_GLRP: nothing to do (start it again from the Set location button)."),
+        }
+        return;
+    }
+    if !args.is_empty() {
+        let usage = || host_usage();
+        let code = args[0].trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == ':');
+        let nums: Vec<Option<f64>> = args[1..].iter().map(|a| crate::geo::parse_number(a)).collect();
+        let (Ok(epsg), true) = (code.parse::<u16>(), nums.iter().all(|n| n.is_some())) else {
+            host.push_error(usage());
+            return;
+        };
+        let n: Vec<f64> = nums.into_iter().flatten().collect();
+        let answer = match n[..] {
+            [e, nn] => GlrpAnswer { epsg, design: [0.0, 0.0], reference: [e, nn], north_deg: 0.0 },
+            [e, nn, x, y] => GlrpAnswer { epsg, design: [x, y], reference: [e, nn], north_deg: 0.0 },
+            [e, nn, x, y, deg] => GlrpAnswer { epsg, design: [x, y], reference: [e, nn], north_deg: deg },
+            _ => {
+                host.push_error(usage());
+                return;
+            }
+        };
+        glrp_apply(host, &answer);
+        return;
+    }
+    let (epsg, design, reference, north_deg, current) = glrp_defaults(host);
+    host.start_interactive(Box::new(tools::GlrpDialog::new(epsg, design, reference, north_deg, current)));
+}
+
+fn host_usage() -> &'static str {
+    "RT_GLRP: usage RT_GLRP <EPSG code> <easting> <northing> [<design X> <design Y> [<north angle in degrees>]]  — or RT_GLRP alone for the dialog."
+}
+
+fn glrp_apply(host: &mut dyn HostApi, a: &GlrpAnswer) {
+    let loc = match crate::geo::build_location(a.epsg, a.design, a.reference, a.north_deg) {
+        Ok(l) => l,
+        Err(e) => {
+            host.push_error(&format!("RT_GLRP: {e}"));
+            return;
+        }
+    };
+    match host.set_geo_location(&loc) {
+        Ok(_) => {
+            let (e, n) = (crate::geoframe::fmt_num(a.reference[0]), crate::geoframe::fmt_num(a.reference[1]));
+            let (x, y) = (crate::geoframe::fmt_num(a.design[0]), crate::geoframe::fmt_num(a.design[1]));
+            let deg = crate::geoframe::fmt_num(a.north_deg);
+            host.push_info(&tr!(
+                format!("RT_GLRP: ubicazione geografica impostata — EPSG:{}, punto di progetto ({x}, {y}) = punto di riferimento E {e} N {n}, nord {deg}°. Le immagini e le mappe base inserite d'ora in poi la seguono; quelle già presenti non si spostano (usare RT_WORLD).", a.epsg),
+                format!("RT_GLRP: geographic location set — EPSG:{}, design point ({x}, {y}) = reference point E {e} N {n}, north {deg}°. Images and base maps inserted from now on follow it; images already in the drawing are not moved (use RT_WORLD).", a.epsg)
+            ));
+            if crate::geo::is_geographic(a.epsg) {
+                host.push_info(tr!(
+                    "RT_GLRP: attenzione — è un sistema geografico (gradi): immagini e mappe base si posizionano solo con un sistema proiettato (metri).",
+                    "RT_GLRP: note — this is a geographic (degrees) system: images and base maps are only placed with a projected (metre) system."
+                ));
+            }
+        }
+        Err(e) => host.push_error(&format!("RT_GLRP: {e}")),
+    }
+}
+
+/// `RT_GEO [ON|OFF]` — whether images and base maps follow the drawing's
+/// geographic location, and what that location is.
+fn geo_cmd(host: &mut dyn HostApi, args: &[&str]) {
+    match args.first().map(|a| a.to_ascii_uppercase()).as_deref() {
+        Some("ON") => crate::geo::set_adjust(true),
+        Some("OFF") => crate::geo::set_adjust(false),
+        Some(_) => {
+            host.push_error("RT_GEO: usage RT_GEO [ON|OFF]");
+            return;
+        }
+        None => {}
+    }
+    let on = crate::geo::adjust_enabled();
+    host.push_info(&tr!(
+        format!("RT_GEO: immagini e mappe base {} l'ubicazione geografica del disegno.", if on { "SEGUONO" } else { "NON seguono" }),
+        format!("RT_GEO: images and base maps {} the drawing's geographic location.", if on { "FOLLOW" } else { "do NOT follow" })
+    ));
+    match crate::geo::drawing_geodata(host.document()) {
+        Some((code, f)) => host.push_info(&format!(
+            "RT_GEO: EPSG:{code}: {}{}",
+            f.describe(),
+            if f.is_identity() { " (nothing to adjust)" } else { "" }
+        )),
+        None => host.push_info(tr!(
+            "RT_GEO: il disegno non ha un'ubicazione geografica proiettata (impostala con GEOGRAPHICLOCATION).",
+            "RT_GEO: the drawing has no projected geographic location (set one with GEOGRAPHICLOCATION)."
+        )),
+    }
+}
+
 // ── Dispatch ────────────────────────────────────────────────────────────────
 
 pub fn handle(host: &mut dyn HostApi, cmd: &str) -> bool {
@@ -378,6 +525,8 @@ pub fn handle(host: &mut dyn HostApi, cmd: &str) -> bool {
             }
         }
         "RT_OSM" => osm_command(host, &args),
+        "RT_GEO" => geo_cmd(host, &args),
+        "RT_GLRP" => glrp_command(host, &args),
         "RT_FOLDER" => {
             if rest.is_empty() {
                 host.push_info(tr!(
@@ -631,6 +780,8 @@ fn help(host: &mut dyn HostApi) {
          RT_GUIDE: guida rapida in una finestra.\n\
          RT_ATTACH: inserisce un'immagine o il PDF di una mappa (a schermo, per larghezza, a DPI con scala, o 1 pixel = 1 unità).\n\
          RT_OSM: scarica una mappa base OpenStreetMap per un rettangolo (polilinea chiusa selezionata) e la inserisce nel sistema EPSG del disegno (UTM, ecc.).\n\
+         RT_GLRP: imposta l'ubicazione geografica (codice EPSG + coordinate reali del punto di progetto) in una finestra.\n\
+         RT_GEO: ON|OFF — immagini e mappe base seguono l'ubicazione geografica del disegno (punto di progetto → punto di riferimento).\n\
          RT_FOLDER: inserisce TUTTE le immagini di una cartella, ognuna dove dice il suo file world.\n\
          RT_WORLD: posiziona le immagini dal loro file world (.pgw/.tfw/.jgw…); anche in RT_ATTACH, modo \"File world\".\n\
          RT_ALIGN: allinea l'immagine a due punti (sposta, ruota e scala).\n\
@@ -657,6 +808,8 @@ fn help(host: &mut dyn HostApi) {
          RT_GUIDE: quick guide in a dialog.\n\
          RT_ATTACH: insert an image or a map PDF (on screen, by width, by DPI with scale, or 1 pixel = 1 unit).\n\
          RT_OSM: download an OpenStreetMap base map for a rectangle (selected closed polyline) and insert it in the drawing's EPSG system (UTM etc.).\n\
+         RT_GLRP: set the geographic location (EPSG code + real coordinates of the design point) in a dialog.\n\
+         RT_GEO: ON|OFF — images and base maps follow the drawing's geographic location (design point → reference point).\n\
          RT_FOLDER: insert ALL the images of a folder, each where its world file says.\n\
          RT_WORLD: place images from their world file (.pgw/.tfw/.jgw…); also in RT_ATTACH, \"World file\" mode.\n\
          RT_ALIGN: align the image to two points (move, turn and scale).\n\
@@ -1033,11 +1186,22 @@ fn attach_world(host: &mut dyn HostApi, path: &str, w: u32, h: u32) {
             return;
         }
     };
-    let p = world.placement(w, h);
+    let mut p = world.placement(w, h);
+    // A geographic location (design point) makes the drawing's coordinates local: bring the world file's real coordinates in.
+    let frame = geo_frame(host, None);
+    if let Some(f) = &frame {
+        p = f.placement(&p);
+    }
     let mut extra = tr!(
         format!(" Da {}: angolo in basso a sinistra {}, {}.", file_name_only(&wf.to_string_lossy()), fmt_len(p.ins[0]), fmt_len(p.ins[1])),
         format!(" From {}: bottom-left corner {}, {}.", file_name_only(&wf.to_string_lossy()), fmt_len(p.ins[0]), fmt_len(p.ins[1]))
     );
+    if let Some(f) = &frame {
+        extra.push_str(&tr!(
+            format!(" Posizione corretta con l'ubicazione geografica del disegno ({}).", f.describe()),
+            format!(" Adjusted by the drawing's geographic location ({}).", f.describe())
+        ));
+    }
     if world.mirrored() {
         extra.push_str(tr!(" Attenzione: il file world descrive un'immagine specchiata.", " Warning: the world file describes a mirrored image."));
     }
@@ -1074,6 +1238,7 @@ fn attach_folder(host: &mut dyn HostApi, picked: &Path) {
     let norm = |s: &str| s.replace('\\', "/").to_lowercase();
     let existing: HashSet<String> = all_images(host).iter().map(|i| norm(&i.file_path)).collect();
 
+    let frame = geo_frame(host, None);
     let mut imgs: Vec<RasterImage> = Vec::new();
     let (mut dup, mut mirrored) = (0usize, 0usize);
     let (mut no_world, mut bad): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
@@ -1105,7 +1270,10 @@ fn attach_folder(host: &mut dyn HostApi, picked: &Path) {
         if world.mirrored() {
             mirrored += 1;
         }
-        let p = world.placement(w, h);
+        let mut p = world.placement(w, h);
+        if let Some(f) = &frame {
+            p = f.placement(&p);
+        }
         let mut img = RasterImage::new(&path, v3(p.ins), w as f64, h as f64);
         img.u_vector = v3(p.u);
         img.v_vector = v3(p.v);
@@ -1179,6 +1347,14 @@ fn attach_folder(host: &mut dyn HostApi, picked: &Path) {
             format!("RT_FOLDER: {} unusable: {}.", bad.len(), list(&bad))
         ));
     }
+    if let Some(f) = &frame {
+        if inserted > 0 {
+            host.push_info(&tr!(
+                format!("RT_FOLDER: posizioni corrette con l'ubicazione geografica del disegno ({}).", f.describe()),
+                format!("RT_FOLDER: positions adjusted by the drawing's geographic location ({}).", f.describe())
+            ));
+        }
+    }
     if mirrored > 0 {
         host.push_error(&tr!(
             format!("RT_FOLDER: {mirrored} file world descrivono un'immagine specchiata."),
@@ -1191,6 +1367,7 @@ fn attach_folder(host: &mut dyn HostApi, picked: &Path) {
 /// where their world file says (position, scale, rotation; clips are kept).
 fn world_set(host: &mut dyn HostApi, handles: &[Handle]) {
     let dir = dwg_dir(host);
+    let frame = geo_frame(host, None);
     let (mut done, mut skipped) = (0usize, 0usize);
     let mut updates: Vec<RasterImage> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
@@ -1205,7 +1382,10 @@ fn world_set(host: &mut dyn HostApi, handles: &[Handle]) {
         let (px_w, px_h) = (img.size.x.round() as u32, img.size.y.round() as u32);
         match crate::world::load(&file) {
             Ok((_, world)) => {
-                let p = world.placement(px_w, px_h);
+                let mut p = world.placement(px_w, px_h);
+                if let Some(f) = &frame {
+                    p = f.placement(&p);
+                }
                 img.insertion_point = v3(p.ins);
                 img.u_vector = v3(p.u);
                 img.v_vector = v3(p.v);
@@ -1239,6 +1419,14 @@ fn world_set(host: &mut dyn HostApi, handles: &[Handle]) {
         format!("RT_WORLD: {done} immagine/i posizionate dal file world, {skipped} saltate."),
         format!("RT_WORLD: {done} image(s) placed from their world file, {skipped} skipped.")
     ));
+    if let Some(f) = &frame {
+        if done > 0 {
+            host.push_info(&tr!(
+                format!("RT_WORLD: posizioni corrette con l'ubicazione geografica del disegno ({}).", f.describe()),
+                format!("RT_WORLD: positions adjusted by the drawing's geographic location ({}).", f.describe())
+            ));
+        }
+    }
 }
 
 // ── RT_OSM: base map from web-map tiles ─────────────────────────────────────
@@ -1316,9 +1504,18 @@ fn osm_open_dialog(host: &mut dyn HostApi, bbox: [f64; 4]) {
         epsg = code;
         host.push_info(&format!("RT_OSM: EPSG {code} taken from the drawing's geographic location."));
     }
+    // With a design point the drawing is a local system: show the area in real coordinates (the job keeps drawing coordinates).
+    let frame = geo_frame(host, Some(epsg));
+    let shown = frame.map_or(bbox, |f| f.bbox_to_crs(bbox));
+    if let Some(f) = &frame {
+        host.push_info(&tr!(
+            format!("RT_OSM: ubicazione geografica del disegno attiva ({}): l'area scelta viene convertita in coordinate reali e la mappa torna nello stesso punto del disegno.", f.describe()),
+            format!("RT_OSM: the drawing's geographic location is active ({}): the picked area is converted to real coordinates and the map goes back on the same spot.", f.describe())
+        ));
+    }
     let job = OsmJob { bbox, epsg, pixel, max_tiles, url: url.clone(), meta };
     *OSM_JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(job);
-    host.start_interactive(Box::new(tools::OsmDialog::new(epsg, url, bbox, pixel, max_tiles, meta)));
+    host.start_interactive(Box::new(tools::OsmDialog::new(epsg, url, shown, pixel, max_tiles, meta)));
 }
 
 fn show_esri_terms(host: &mut dyn HostApi) {
@@ -1390,54 +1587,115 @@ fn osm_command(host: &mut dyn HostApi, args: &[&str]) {
     osm_open_dialog(host, bbox);
 }
 
-fn osm_run(host: &mut dyn HostApi, job: OsmJob) {
-    use crate::osm;
-    let fail = |host: &mut dyn HostApi, msg: String| host.push_error(&format!("RT_OSM: {msg}"));
-    if let Err(e) = osm::check_template(&job.url) {
-        return fail(host, e);
+/// What a base-map source delivered for an area: the raster and what to say about it.
+struct Obtained {
+    plan: crate::osm::Plan,
+    rgba: Vec<u8>,
+    credit: String,
+    layer: &'static str,
+    /// File-name tag (`osm`, `map`, `cog`, `pm`, `mb`).
+    tag: &'static str,
+    detail: String,
+}
+
+/// Get the raster for `bbox` (CRS coordinates) from `source`: COG imagery through its own pipeline,
+/// every tile source (XYZ, MBTiles, PMTiles) through the Web-Mercator mosaic.
+fn osm_obtain(
+    host: &mut dyn HostApi,
+    source: &crate::sources::Source,
+    job: &OsmJob,
+    crs: &crate::osm::Crs,
+    bbox: [f64; 4],
+    pixel: Option<f64>,
+) -> Result<Obtained, String> {
+    use crate::{osm, sources, stac};
+    let [e0, n0, e1, n1] = bbox;
+    if let sources::Source::Cog { spec, filter } = source {
+        host.push_output(&tr!(
+            "RT_OSM: leggo le immagini COG (solo le tessere necessarie) — attendere…".to_string(),
+            "RT_OSM: reading COG imagery (only the tiles that are needed) — please wait…".to_string()
+        ));
+        let get = stac::json_getter();
+        let r = sources::render_cog(spec, filter, job.epsg, bbox, pixel, job.max_tiles, &get)
+            .map_err(|e| tr!(format!("immagini COG: {e}"), format!("COG imagery: {e}")))?;
+        for n in &r.notes {
+            host.push_info(&format!("RT_OSM: {n}"));
+        }
+        if r.failed > 0 {
+            host.push_error(&tr!(
+                format!("RT_OSM: {} tessera/e COG non lette: restano vuote (trasparenti).", r.failed),
+                format!("RT_OSM: {} COG tile(s) could not be read: left empty (transparent).", r.failed)
+            ));
+        }
+        let detail = tr!(
+            format!("{} file COG, {} tessere, livello {}", r.files, r.tiles, r.plan.zoom),
+            format!("{} COG file(s), {} tile(s), overview level {}", r.files, r.tiles, r.plan.zoom)
+        );
+        return Ok(Obtained { plan: r.plan, rgba: r.rgba, credit: r.credit, layer: "BASEMAP", tag: "cog", detail });
     }
-    let crs = match osm::Crs::new(job.epsg) {
-        Ok(c) => c,
-        Err(e) => return fail(host, e),
-    };
-    let [e0, n0, e1, n1] = job.bbox;
-    let plan = match osm::plan(&crs, &osm::Job { e0, n0, e1, n1, pixel: job.pixel, max_tiles: job.max_tiles, max_px: 8192 }) {
-        Ok(p) => p,
-        Err(e) => return fail(host, e),
-    };
+    let mut provider = sources::open_tiles(source)?;
+    let (zmin, zmax) = sources::plan_zooms(&*provider);
+    let plan = osm::plan_with(crs, &osm::Job { e0, n0, e1, n1, pixel, max_tiles: job.max_tiles, max_px: 8192 }, zmin, zmax)?;
     for n in &plan.notes {
         host.push_info(&format!("RT_OSM: {n}"));
     }
     host.push_output(&tr!(
-        format!("RT_OSM: scarico {} tessere (zoom {}) per {}×{} px a {} unità/px — attendere…", plan.tile_count(), plan.zoom, plan.width, plan.height, fmt_len(plan.pixel)),
-        format!("RT_OSM: downloading {} tile(s) (zoom {}) for {}×{} px at {} unit/px — please wait…", plan.tile_count(), plan.zoom, plan.width, plan.height, fmt_len(plan.pixel))
+        format!("RT_OSM: leggo {} tessere (zoom {}) per {}×{} px a {} unità/px da {} — attendere…", plan.tile_count(), plan.zoom, plan.width, plan.height, fmt_len(plan.pixel), provider.describe()),
+        format!("RT_OSM: reading {} tile(s) (zoom {}) for {}×{} px at {} unit/px from {} — please wait…", plan.tile_count(), plan.zoom, plan.width, plan.height, fmt_len(plan.pixel), provider.describe())
     ));
-    let mut fetch = osm::http_fetcher(&job.url);
-    let mosaic = match osm::build_mosaic(&plan, &mut fetch) {
-        Ok(m) => m,
-        Err(e) => {
-            return fail(
-                host,
-                tr!(
-                    format!("nessuna tessera scaricata ({e}). Controlla la connessione, oppure l'URL della sorgente."),
-                    format!("no tile could be downloaded ({e}). Check the connection, or the tile source URL.")
-                )
-                .to_string(),
-            )
-        }
-    };
+    let mosaic = osm::build_mosaic(&plan, &mut |z, x, y| provider.fetch(z, x, y)).map_err(|e| {
+        tr!(
+            format!("nessuna tessera letta o scaricata ({e}). Controlla la sorgente (URL o file) e la connessione."),
+            format!("no tile could be read or downloaded ({e}). Check the source (URL or file) and the connection.")
+        )
+    })?;
     if mosaic.failed > 0 {
         host.push_error(&tr!(
-            format!("RT_OSM: {} tessera/e su {} non scaricate: restano vuote (trasparenti).", mosaic.failed, plan.tile_count()),
-            format!("RT_OSM: {} of {} tile(s) could not be downloaded: left empty (transparent).", mosaic.failed, plan.tile_count())
+            format!("RT_OSM: {} tessera/e su {} non lette: restano vuote (trasparenti).", mosaic.failed, plan.tile_count()),
+            format!("RT_OSM: {} of {} tile(s) could not be read: left empty (transparent).", mosaic.failed, plan.tile_count())
         ));
     }
-    let rgba = osm::render(&crs, &plan, &mosaic);
+    let rgba = osm::render(crs, &plan, &mosaic);
+    let detail = format!("zoom {}, {} tile(s)", plan.zoom, plan.tile_count());
+    Ok(Obtained { rgba, credit: provider.credit(), layer: provider.layer(), tag: provider.tag(), detail, plan })
+}
+
+fn osm_run(host: &mut dyn HostApi, job: OsmJob) {
+    use crate::osm;
+    let fail = |host: &mut dyn HostApi, msg: String| host.push_error(&format!("RT_OSM: {msg}"));
+    let source = match crate::sources::Source::parse(&job.url) {
+        Ok(s) => s,
+        Err(e) => return fail(host, e),
+    };
+    let crs = match osm::Crs::new(job.epsg) {
+        Ok(c) => c,
+        Err(e) => return fail(host, e),
+    };
+    // The picked area is in DRAWING coordinates. With a geographic location (design point, north, unit scale) those are
+    // local: convert them to real CRS coordinates for the projection, and place the map back through the same frame.
+    let frame = geo_frame(host, Some(job.epsg));
+    if frame.is_none() {
+        if let Some((code, _)) = crate::geo::active_frame(host.document()) {
+            host.push_info(&tr!(
+                format!("RT_OSM: EPSG {} diverso da quello dell'ubicazione geografica del disegno (EPSG {code}): le coordinate sono usate così come sono.", job.epsg),
+                format!("RT_OSM: EPSG {} differs from the drawing's geographic location (EPSG {code}): coordinates are used as they are.", job.epsg)
+            ));
+        }
+    }
+    let [dx0, dy0, dx1, dy1] = job.bbox;
+    let [e0, n0, e1, n1] = frame.map_or(job.bbox, |f| f.bbox_to_crs(job.bbox));
+    // "Pixel size in units" is in drawing units; the plan works in CRS units.
+    let pixel = job.pixel.map(|px| px * frame.map_or(1.0, |f| f.scale));
+    let got = match osm_obtain(host, &source, &job, &crs, [e0, n0, e1, n1], pixel) {
+        Ok(g) => g,
+        Err(e) => return fail(host, e),
+    };
+    let Obtained { plan, rgba, credit, layer, tag, detail } = got;
 
     // Write PNG + world file beside the drawing (temp folder when it is unsaved).
     let saved = dwg_dir(host);
     let dir = saved.clone().unwrap_or_else(std::env::temp_dir);
-    let stem = osm::file_stem(&job.url, job.epsg, &plan);
+    let stem = osm::file_stem_with(tag, job.epsg, &plan);
     let png = dir.join(format!("{stem}.png"));
     let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
     let saved_ok = if opaque {
@@ -1456,25 +1714,37 @@ fn osm_run(host: &mut dyn HostApi, job: OsmJob) {
     }
 
     // Insert through the same path as every other image, on layer OSM.
-    let layer = osm::layer_name(&job.url);
-    let credit = osm::credit(&job.url);
     let layer_missing = !layer_names(host).iter().any(|n| n.eq_ignore_ascii_case(layer));
     set_pending_layer(layer.to_string(), layer_missing);
     let world = crate::world::World { a: plan.pixel, d: 0.0, b: 0.0, e: -plan.pixel, c: plan.e0 + plan.pixel / 2.0, f: plan.n_top - plan.pixel / 2.0 };
-    let p = world.placement(plan.width, plan.height);
+    let mut p = world.placement(plan.width, plan.height);
+    if let Some(f) = &frame {
+        p = f.placement(&p);
+    }
+    let geo_txt = match &frame {
+        Some(f) => tr!(
+            format!(" Posizionata con l'ubicazione geografica del disegno ({}).", f.describe()),
+            format!(" Placed through the drawing's geographic location ({}).", f.describe())
+        ),
+        None => String::new(),
+    };
     let extra = format!(
-        " EPSG:{}, zoom {}, {} tile(s). {}.{}",
+        " EPSG:{}, {}. {}.{}",
         job.epsg,
-        plan.zoom,
-        plan.tile_count(),
+        detail,
         credit,
         if saved.is_none() { tr!(" Disegno non salvato: immagine in ", " Drawing not saved: image in ").to_string() + &dir.display().to_string() } else { String::new() }
     );
+    let extra = format!("{extra}{geo_txt}");
     place_image(host, &png.to_string_lossy(), (plan.width, plan.height), p.ins, p.u, p.v, &extra);
 
     // Visible credit (required by the OSM licence) in the image's lower-left corner.
-    let h = ((e1 - e0).min(n1 - n0) / 60.0).max(plan.pixel * 6.0);
-    let mut t = codec::entities::Text::with_value(&credit, Vector3::new(p.ins[0] + h * 0.4, p.ins[1] + h * 0.4, 0.0));
+    // (sizes in drawing units: one pixel is |u|, and the offsets follow the image's own axes)
+    let pix = p.u[0].hypot(p.u[1]).max(1e-12);
+    let pv = p.v[0].hypot(p.v[1]).max(1e-12);
+    let h = ((dx1 - dx0).min(dy1 - dy0) / 60.0).max(pix * 6.0);
+    let corner = |a: f64, b: f64| Vector3::new(p.ins[0] + p.u[0] / pix * a + p.v[0] / pv * b, p.ins[1] + p.u[1] / pix * a + p.v[1] / pv * b, 0.0);
+    let mut t = codec::entities::Text::with_value(&credit, corner(h * 0.4, h * 0.4));
     t.height = h;
     t.common.layer = layer.to_string();
     host.add_entity(EntityType::Text(t));
@@ -1488,11 +1758,13 @@ fn osm_run(host: &mut dyn HostApi, job: OsmJob) {
             .collect();
         match osm::fetch_metadata(&job.url, plan.zoom, &pts) {
             Ok(rows) => {
-                let width = plan.width as f64 * plan.pixel;
-                let top = p.ins[1] + plan.height as f64 * plan.pixel;
+                // top-right corner of the placed image
+                let (pw, ph) = (plan.width as f64, plan.height as f64);
+                let right = p.ins[0] + pw * p.u[0] + ph * p.v[0];
+                let top = p.ins[1] + pw * p.u[1] + ph * p.v[1];
                 let mut m = codec::entities::MText::with_value(
                     osm::metadata_mtext(plan.zoom, &rows),
-                    Vector3::new(p.ins[0] + width + h, top, 0.0),
+                    Vector3::new(right + h, top, 0.0),
                 )
                 .with_height(h);
                 m.common.layer = layer.to_string();

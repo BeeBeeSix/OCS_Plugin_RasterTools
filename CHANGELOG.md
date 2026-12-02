@@ -12,10 +12,6 @@ del rilascio.
 
 ## [Non rilasciato]
 
-## [0.12.0] - 2026-11-30
-### Modificato
-- Ricompilato per Open CAD Studio v2026.48 (API plugin 33)
-
 ### Aggiunto
 - Ubicazione geografica con **punto di progetto**: quando `GEOGRAPHICLOCATION` collega un punto del disegno
   (punto di progetto) a una posizione reale (punto di riferimento, con eventuale nord ruotato e scala delle
@@ -28,6 +24,12 @@ del rilascio.
 - `RT_GLRP`: imposta l'ubicazione geografica del disegno in una finestra (codice EPSG, coordinate reali Est / Nord
   del punto di progetto, coordinate del punto di progetto nel disegno e angolo del nord facoltativo), o da riga di
   comando (`RT_GLRP 2193 1684395 6100095`).
+- `RT_OSM`: tre nuovi tipi di sorgente per le mappe base, scelti dal testo nel campo sorgente: **COG** (Cloud-Optimized
+  GeoTIFF, URL o file; richieste di intervallo HTTP, solo le tessere necessarie; TIFF/BigTIFF, WebP / JPEG / LZW /
+  Deflate, overview, riproiezione nel sistema del disegno) con risoluzione **STAC** per scegliere un rilievo LINZ per
+  parola chiave (`auckland 0.075m`) (preset *LINZ New Zealand aerial imagery*, EPSG:2193, CC BY 4.0); **PMTiles** v3 (URL o
+  file, gzip, raster o vettoriale; preset *Protomaps basemap*); **MBTiles** (file locale, raster o vettoriale OpenMapTiles).
+  Le tessere vettoriali sono disegnate con uno stile fisso (senza etichette) e restano nitide oltre l'ultimo livello.
 - Nuovo gruppo **Ubicazione** nella barra (`RT_GLRP`, `RT_GEO`). I comandi dei plugin compaiono nel completamento
   automatico dalla barra, quindi `RT_GEO` / `RT_GLRP` ora si trovano.
 

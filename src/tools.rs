@@ -855,6 +855,101 @@ impl InteractiveCommand for SizeDialog {
     }
 }
 
+// ── RT_GLRP dialog ──────────────────────────────────────────────────────────
+
+fn text_field(id: &str, label: &str, default: String) -> DialogControl {
+    DialogControl::Text { id: id.into(), label: label.into(), default }
+}
+
+/// Dialog for `RT_GLRP`: EPSG code, the real coordinates of the design point
+/// and (optionally) the design point's drawing coordinates and north angle.
+pub struct GlrpDialog {
+    def: DialogDef,
+    done: bool,
+}
+
+impl GlrpDialog {
+    pub fn new(epsg: u16, design: [f64; 2], reference: [f64; 2], north_deg: f64, current: Option<String>) -> Self {
+        use crate::geoframe::fmt_num;
+        let now = match &current {
+            Some(c) => tr!(format!("Ubicazione attuale: {c}.\n"), format!("Current location: {c}.\n")),
+            None => tr!("Il disegno non ha ancora un'ubicazione geografica.\n".to_string(), "The drawing has no geographic location yet.\n".to_string()),
+        };
+        let def = DialogDef::new(tr!("Ubicazione geografica", "Geographic location"))
+            .with_control(info(tr!(
+                format!(
+                    "{now}Il punto di progetto (un punto del disegno, di solito 0, 0) viene collegato a un punto di riferimento \
+                     (le sue coordinate reali Est / Nord nel sistema EPSG). Poi RT_OSM e le immagini con file world si posizionano di conseguenza."
+                ),
+                format!(
+                    "{now}The design point (a point in the drawing, usually 0, 0) is pinned to a reference point \
+                     (its real Easting / Northing in the EPSG system). RT_OSM and world-file images are then placed accordingly."
+                )
+            )))
+            .with_control(DialogControl::Number {
+                id: "epsg".into(),
+                label: tr!("Codice EPSG (es. 2193 = NZTM2000, 32632 = UTM 32N WGS84)", "EPSG code (e.g. 2193 = NZTM2000, 32632 = UTM 32N WGS84)").into(),
+                default: f64::from(epsg),
+                min: Some(1.0),
+                max: Some(65535.0),
+                step: Some(1.0),
+            })
+            .with_control(text_field("east", tr!("Punto di riferimento — Est (E)", "Reference point — Easting (E)"), fmt_num(reference[0])))
+            .with_control(text_field("north", tr!("Punto di riferimento — Nord (N)", "Reference point — Northing (N)"), fmt_num(reference[1])))
+            .with_control(text_field("dx", tr!("Punto di progetto — X nel disegno", "Design point — X in the drawing"), fmt_num(design[0])))
+            .with_control(text_field("dy", tr!("Punto di progetto — Y nel disegno", "Design point — Y in the drawing"), fmt_num(design[1])))
+            .with_control(text_field(
+                "north_deg",
+                tr!(
+                    "Direzione del nord in gradi (0 = lungo +Y del disegno, positivo = antiorario)",
+                    "North direction in degrees (0 = along drawing +Y, positive = counter-clockwise)"
+                ),
+                fmt_num(north_deg),
+            ))
+            .submit_label(tr!("Imposta", "Set"))
+            .cancel_label(tr!("Annulla", "Cancel"))
+            .width(560.0);
+        GlrpDialog { def, done: false }
+    }
+}
+
+impl InteractiveCommand for GlrpDialog {
+    fn prompt(&self) -> String {
+        tr!("RT_GLRP: imposta l'ubicazione geografica nella finestra", "RT_GLRP: set the geographic location in the dialog").into()
+    }
+    fn on_point(&mut self, _pt: [f64; 3]) -> CommandStep {
+        CommandStep::Cancel
+    }
+    fn modal_dialog(&self) -> Option<DialogDef> {
+        (!self.done).then(|| self.def.clone())
+    }
+    fn on_dialog_response(&mut self, response: DialogResponse) -> CommandStep {
+        self.done = true;
+        let DialogResponse::Submitted(m) = response else {
+            return CommandStep::Cancel;
+        };
+        let text = |id: &str| match m.get(id) {
+            Some(DialogValue::Text(s)) => s.clone(),
+            Some(DialogValue::Number(v)) => v.to_string(),
+            _ => String::new(),
+        };
+        let num = |id: &str, it: &str, en: &str| -> Result<f64, String> {
+            crate::geo::parse_number(&text(id)).ok_or_else(|| tr!(format!("«{it}» non è un numero valido"), format!("\"{en}\" is not a valid number")))
+        };
+        let epsg = get_num(&m, "epsg").unwrap_or(0.0).round().clamp(0.0, 65535.0) as u16;
+        let answer = (|| -> Result<commands::GlrpAnswer, String> {
+            Ok(commands::GlrpAnswer {
+                epsg,
+                reference: [num("east", "Est", "Easting")?, num("north", "Nord", "Northing")?],
+                design: [num("dx", "X del punto di progetto", "Design point X")?, num("dy", "Y del punto di progetto", "Design point Y")?],
+                north_deg: num("north_deg", "Direzione del nord", "North direction")?,
+            })
+        })();
+        commands::set_glrp_answer(answer);
+        CommandStep::Dispatch("RT_GLRP @".to_string())
+    }
+}
+
 // ── RT_OSM dialog ───────────────────────────────────────────────────────────
 
 pub struct OsmDialog {
@@ -865,6 +960,9 @@ pub struct OsmDialog {
 impl OsmDialog {
     pub fn new(epsg: u16, url: String, bbox: [f64; 4], pixel: Option<f64>, tiles: u32, meta: bool) -> Self {
         let (w, h) = (bbox[2] - bbox[0], bbox[3] - bbox[1]);
+        // a STAC catalog source carries its survey filter after '#': split it back into the two fields
+        let (base, filter) = crate::sources::split_spec(&url);
+        let (url, filter) = (base.to_string(), filter.to_string());
         let preset = crate::osm::preset_index(&url);
         let mut names: Vec<&str> = crate::osm::PRESETS.iter().map(|(n, _)| *n).collect();
         names.push(tr!("Altro (URL qui sotto)", "Custom (URL below)"));
@@ -872,12 +970,12 @@ impl OsmDialog {
             .with_control(info(
                 tr!(
                     format!(
-                        "Area: {:.1} × {:.1} unità, angolo in basso a sinistra E {:.1} N {:.1}, in alto a destra E {:.1} N {:.1}.\nLe tessere web-map vengono scaricate, riproiettate nel sistema del disegno \
+                        "Area: {:.1} × {:.1} unità, angolo in basso a sinistra E {:.1} N {:.1}, in alto a destra E {:.1} N {:.1}.\nLe tessere (o le immagini COG) vengono lette, riproiettate nel sistema del disegno \
                          e inserite come immagine (PNG + file world accanto al disegno).",
                         w, h, bbox[0], bbox[1], bbox[2], bbox[3]
                     ),
                     format!(
-                        "Area: {:.1} × {:.1} units, lower-left E {:.1} N {:.1}, upper-right E {:.1} N {:.1}.\nWeb-map tiles are downloaded, reprojected to the drawing's \
+                        "Area: {:.1} × {:.1} units, lower-left E {:.1} N {:.1}, upper-right E {:.1} N {:.1}.\nTiles (or COG imagery) are read, reprojected to the drawing's \
                          coordinate system and inserted as an image (PNG + world file beside the drawing).",
                         w, h, bbox[0], bbox[1], bbox[2], bbox[3]
                     )
@@ -903,7 +1001,7 @@ impl OsmDialog {
             })
             .with_control(DialogControl::Number {
                 id: "tiles".into(),
-                label: tr!("Massimo numero di tessere da scaricare", "Maximum number of tiles to download").into(),
+                label: tr!("Massimo numero di tessere da leggere (per file COG)", "Maximum number of tiles to read (per COG file)").into(),
                 default: f64::from(tiles),
                 min: Some(1.0),
                 max: Some(400.0),
@@ -911,8 +1009,21 @@ impl OsmDialog {
             })
             .with_control(DialogControl::Text {
                 id: "url".into(),
-                label: tr!("URL personalizzato ({z}/{x}/{y}), usato solo con «Altro»", "Custom tile URL ({z}/{x}/{y}), used only for \"Custom\"").into(),
+                label: tr!(
+                    "Sorgente personalizzata, usata solo con «Altro»: URL con {z}/{x}/{y}, file o URL .mbtiles / .pmtiles, COG .tif o STAC .json",
+                    "Custom source, used only for \"Custom\": a tile URL with {z}/{x}/{y}, an .mbtiles / .pmtiles file or URL, a COG .tif or a STAC .json"
+                )
+                .into(),
                 default: url,
+            })
+            .with_control(DialogControl::Text {
+                id: "filter".into(),
+                label: tr!(
+                    "Filtro rilievo per un catalogo STAC come LINZ (es. «auckland 0.075m», «wellington 2021»)",
+                    "Survey filter for a STAC catalog such as LINZ (e.g. \"auckland 0.075m\", \"wellington 2021\")"
+                )
+                .into(),
+                default: filter,
             })
             .with_control(DialogControl::Checkbox {
                 id: "meta".into(),
@@ -984,6 +1095,12 @@ impl InteractiveCommand for OsmDialog {
                 _ => crate::osm::OSM_URL.to_string(),
             },
         };
+        // the survey filter rides on the source after '#' (only meaningful for a STAC .json)
+        let filter = match m.get("filter") {
+            Some(DialogValue::Text(s)) => s.trim().to_string(),
+            _ => String::new(),
+        };
+        let url = if !filter.is_empty() && url.to_ascii_lowercase().ends_with(".json") { format!("{url}#{filter}") } else { url };
         let meta = get_bool(&m, "meta", true);
         let (repick, terms) = (get_bool(&m, "repick", false), get_bool(&m, "terms", false));
         if !commands::update_osm_job(commands::OsmAnswer { epsg, pixel, max_tiles: tiles, url, meta }) {

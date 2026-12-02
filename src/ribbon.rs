@@ -70,13 +70,20 @@ impl CadModule for RasterModule {
                     title: tr!("Inserisci", "Insert"),
                     tools: vec![
                         cmd("RT_ATTACH", tr!("Inserisci immagine", "Insert image"), include_bytes!("../icons/attach.svg")),
-                        cmd("RT_OSM", tr!("Mappa base", "Base map"), include_bytes!("../icons/osm.svg")),
                         file_tool(
                             "RT_FOLDER",
                             tr!("Inserisci cartella", "Insert folder"),
                             include_bytes!("../icons/path.svg"),
                             tr!("Scegli un'immagine qualsiasi nella cartella: vengono inserite tutte, ognuna col suo file world", "Choose any image in the folder: all of them are inserted, each at its world file position"),
                         ),
+                        cmd("RT_OSM", tr!("Mappa base", "Base map"), include_bytes!("../icons/osm.svg")),
+                    ],
+                },
+                RibbonGroup {
+                    title: tr!("Ubicazione", "Location"),
+                    tools: vec![
+                        cmd("RT_GLRP", tr!("Imposta ubicazione", "Set location"), include_bytes!("../icons/geo.svg")),
+                        cmd("RT_GEO", tr!("Stato ubicazione", "Location status"), include_bytes!("../icons/geo.svg")),
                     ],
                 },
                 RibbonGroup {
