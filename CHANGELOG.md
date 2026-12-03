@@ -12,6 +12,8 @@ del rilascio.
 
 ## [Non rilasciato]
 
+## [0.11.1] - 2026-12-03
+
 ### Aggiunto
 - Ubicazione geografica con **punto di progetto**: quando `GEOGRAPHICLOCATION` collega un punto del disegno
   (punto di progetto) a una posizione reale (punto di riferimento, con eventuale nord ruotato e scala delle
