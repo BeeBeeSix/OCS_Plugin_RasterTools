@@ -173,7 +173,7 @@ The dialog's source can be any of these — pick a preset or choose **Custom** a
 |---|---|
 | `https://…/{z}/{x}/{y}.png` | XYZ tile server (OpenStreetMap, Esri, USGS…), as before |
 | `C:\maps\nz.mbtiles` | **MBTiles** file, raster or vector (local file) |
-| `https://…/area.pmtiles` or `C:\maps\area.pmtiles` | **PMTiles** archive, raster or vector (URL or file) |
+| `https://…/area.pmtiles`, `pmtiles://…` or `C:\maps\area.pmtiles` | **PMTiles** archive, raster or vector (URL or file) |
 | `https://…/AY30_1000_0101.tiff` or a local `.tif` | one **Cloud-Optimized GeoTIFF** (COG) |
 | `https://…/collection.json`, `…/catalog.json` | **STAC** item / survey / catalog of COGs (e.g. LINZ) |
 
@@ -205,17 +205,26 @@ licensed CC BY 4.0 — the credit line is added.
 
 ### PMTiles — Protomaps basemap
 
-Preset **Protomaps basemap** (the public demo archive `https://demo-bucket.protomaps.com/v4.pmtiles`, worldwide, zooms
-0-15; Protomaps says it is occasionally unavailable and that you should host your own for anything permanent — a
-PMTiles file you extract with the `pmtiles` tool or download from protomaps.com works the same way). Only the tiles that
-are needed are fetched with range requests. Gzip-compressed (what Protomaps writes) and uncompressed archives work;
-brotli / zstd give a clear error.
+Preset **Protomaps basemap (newest daily build)**. Protomaps publishes a planet build every day at
+`https://build.protomaps.com/YYYYMMDD.pmtiles` (ODbL, © OpenStreetMap contributors; about 120 GB, zooms 0-15) and keeps
+the builds of the past week. They change the URLs from time to time and ask that heavy users do not hotlink, so the
+preset does not contain a fixed address: it **looks for the newest build** (today, then back ten days) when you run it.
+Only the tiles that are needed are fetched, with range requests — nothing close to 120 GB.
+
+For repeated use — and to work offline — **extract your area once** with the [`pmtiles` CLI](https://docs.protomaps.com/pmtiles/cli):
+
+```
+pmtiles extract https://build.protomaps.com/20261203.pmtiles auckland.pmtiles --bbox=174.4,-37.2,175.1,-36.6 --maxzoom=15
+```
+
+then choose **Custom** and type the path of `auckland.pmtiles` (a few MB). Any other PMTiles URL or file works the same
+way, and the MapLibre form `pmtiles://https://…/x.pmtiles` is accepted. Gzip-compressed (what Protomaps writes) and
+uncompressed archives work; brotli / zstd give a clear error.
 
 Protomaps tiles are **vector**: they are drawn with a fixed light style — land use and cover, water, buildings,
 roads by class (with casings), rail, boundaries. **No labels, icons or fonts.** The vector data has no resolution of
-its own, so the map stays sharp beyond the archive's last zoom (the deepest tile is drawn larger). Map data is ODbL:
-© OpenStreetMap contributors (the credit line comes from the archive's metadata). A raster PMTiles (PNG / JPEG / WebP)
-is used as it is.
+its own, so the map stays sharp beyond the archive's last zoom (the deepest tile is drawn larger). The credit line comes
+from the archive's metadata. A raster PMTiles (PNG / JPEG / WebP) is used as it is.
 
 ### MBTiles — e.g. the KlokanTech / MapTiler sample files
 

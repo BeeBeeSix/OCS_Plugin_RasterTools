@@ -1633,6 +1633,12 @@ fn osm_obtain(
         );
         return Ok(Obtained { plan: r.plan, rgba: r.rgba, credit: r.credit, layer: "BASEMAP", tag: "cog", detail });
     }
+    if matches!(source, sources::Source::PmTiles(s) if s.eq_ignore_ascii_case(osm::PROTOMAPS_LATEST)) {
+        host.push_info(tr!(
+            "RT_OSM: Protomaps pubblica una build giornaliera del mondo (dati OSM, ODbL). Per un uso ripetuto scarica una volta la tua zona: `pmtiles extract <url build> zona.pmtiles --bbox=… --maxzoom=15` e usa il file come sorgente personalizzata (vedi PLUGIN.md).",
+            "RT_OSM: using the newest Protomaps daily planet build (OSM data, ODbL). For repeated use, download your area once: `pmtiles extract <build url> area.pmtiles --bbox=… --maxzoom=15` and use that file as a custom source (see PLUGIN.md)."
+        ));
+    }
     let mut provider = sources::open_tiles(source)?;
     let (zmin, zmax) = sources::plan_zooms(&*provider);
     let plan = osm::plan_with(crs, &osm::Job { e0, n0, e1, n1, pixel, max_tiles: job.max_tiles, max_px: 8192 }, zmin, zmax)?;

@@ -409,14 +409,16 @@ pub fn is_esri(template: &str) -> bool {
 /// Tile-source presets shown in the dialog: (label, URL template). A last
 /// "custom" entry (index `PRESETS.len()`) uses the URL text field.
 pub const LINZ_CATALOG: &str = "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/catalog.json";
-pub const PROTOMAPS_DEMO: &str = "https://demo-bucket.protomaps.com/v4.pmtiles";
+/// Not a URL: resolved at run time to the newest daily build at `https://build.protomaps.com/YYYYMMDD.pmtiles`
+/// (Protomaps changes its archive URLs, so none is hard-coded).
+pub const PROTOMAPS_LATEST: &str = "protomaps:latest";
 
 pub const PRESETS: [(&str, &str); 5] = [
     ("OpenStreetMap (map)", OSM_URL),
     ("Esri World Imagery (aerial)", "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"),
     ("USGS Imagery (US aerial, NAIP)", "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"),
     ("LINZ New Zealand aerial imagery (COG, NZTM - type a survey in the filter)", LINZ_CATALOG),
-    ("Protomaps basemap (PMTiles, vector, worldwide)", PROTOMAPS_DEMO),
+    ("Protomaps basemap (PMTiles, vector, worldwide - newest daily build)", PROTOMAPS_LATEST),
 ];
 
 /// Index of the preset whose URL is `url`, or the "custom" index.

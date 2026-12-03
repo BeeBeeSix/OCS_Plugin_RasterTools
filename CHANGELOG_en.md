@@ -27,7 +27,7 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
   **COG** (Cloud-Optimized GeoTIFF, URL or file — HTTP range requests, only the needed tiles; TIFF/BigTIFF, WebP / JPEG /
   LZW / Deflate, overviews, reprojection into the drawing's CRS), with **STAC** resolution so a LINZ survey can be picked
   by keyword (`auckland 0.075m`) and its tiles selected for the area (preset *LINZ New Zealand aerial imagery*, EPSG:2193,
-  CC BY 4.0); **PMTiles** v3 (URL or file, gzip, raster or vector; preset *Protomaps basemap*); **MBTiles** (local file,
+  CC BY 4.0); **PMTiles** v3 (URL or file, `pmtiles://` accepted, gzip, raster or vector; preset *Protomaps basemap (newest daily build)*, which finds the newest `build.protomaps.com/YYYYMMDD.pmtiles` itself); **MBTiles** (local file,
   raster or OpenMapTiles vector, TMS rows). Vector tiles are drawn in a fixed light style (no labels) and stay sharp
   beyond the archive's last zoom (overzoom). Dependencies added: `rusqlite` (SQLite compiled in), `tiny-skia`, `flate2`,
   `weezl`. Tests use files written by GDAL, the official `pmtiles` writer, sqlite3 and mapbox-vector-tile

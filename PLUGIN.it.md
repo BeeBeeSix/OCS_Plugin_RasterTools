@@ -110,7 +110,7 @@ URL o file); un documento **STAC** (`.json`: elemento, rilievo o catalogo di COG
 - **LINZ (Nuova Zelanda, NZTM EPSG:2193)**: preset «LINZ New Zealand aerial imagery». Scrivi parte del nome del
   rilievo nel campo «Filtro rilievo» (es. `auckland 0.075m`): viene scelto il rilievo più fine e recente che copre
   l'area e si leggono **solo i byte necessari** dei COG (WebP, JPEG, LZW, Deflate; con overview). CC BY 4.0.
-- **Protomaps (PMTiles, vettoriale)**: disegnato con uno stile fisso (uso del suolo, acqua, edifici, strade, ferrovie,
+- **Protomaps (PMTiles, vettoriale)**: il preset cerca da solo la build giornaliera più recente (gli indirizzi cambiano); per uso ripetuto estrai la tua zona con `pmtiles extract` e usa il file. Disegnato con uno stile fisso (uso del suolo, acqua, edifici, strade, ferrovie,
   confini; **senza etichette**); resta nitido anche oltre l'ultimo livello dell'archivio. Dati ODbL © OpenStreetMap.
 - **MBTiles** (es. file di esempio KlokanTech / MapTiler): scarica il file e indica il percorso con «Altro».
 

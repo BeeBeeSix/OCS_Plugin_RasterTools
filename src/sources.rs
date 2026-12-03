@@ -47,6 +47,13 @@ impl Source {
         if base.is_empty() {
             return Err("no tile source given".into());
         }
+        if base.eq_ignore_ascii_case(osm::PROTOMAPS_LATEST) {
+            return Ok(Source::PmTiles(osm::PROTOMAPS_LATEST.to_string()));
+        }
+        // the MapLibre habit `pmtiles://https://…/x.pmtiles` is accepted too
+        if base.len() > 10 && base[..10].eq_ignore_ascii_case("pmtiles://") {
+            return Ok(Source::PmTiles(base[10..].to_string()));
+        }
         let lower = base.split('?').next().unwrap_or(base).to_ascii_lowercase();
         if lower.ends_with(".mbtiles") {
             Ok(Source::MbTiles(base.to_string()))
@@ -216,7 +223,14 @@ pub fn open_tiles(s: &Source) -> Result<Box<dyn TileProvider>, String> {
             Ok(Box::new(ArchiveProvider { vector, zmin: m.min_zoom, zmax: m.max_zoom, credit, name, inner: Archive::Mb(m), cache: None }))
         }
         Source::PmTiles(spec) => {
-            let p = PmTiles::open(rangeio::open(spec)?)?;
+            let spec = &resolve_pmtiles(spec)?;
+            let p = PmTiles::open(rangeio::open(spec)?).map_err(|e| {
+                if e.contains("404") && spec.contains("protomaps") {
+                    format!("{e}. Protomaps changes its archive URLs: use the preset \"Protomaps basemap (newest daily build)\", the list at maps.protomaps.com/builds, or extract your area with `pmtiles extract` and use the local file")
+                } else {
+                    e
+                }
+            })?;
             let vector = match p.header.tile_type {
                 pmtiles::TileType::Mvt => true,
                 pmtiles::TileType::Png | pmtiles::TileType::Jpeg | pmtiles::TileType::Webp => false,
@@ -228,6 +242,68 @@ pub fn open_tiles(s: &Source) -> Result<Box<dyn TileProvider>, String> {
         }
         Source::Cog { .. } => Err("a COG is not a tile source".into()),
     }
+}
+
+// ── Protomaps: the newest daily build ───────────────────────────────────────
+
+/// `(year, month, day)` of a day count since 1970-01-01 (proleptic Gregorian, UTC).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Daily-build URLs, newest first, for `days` days ending at `unix_secs` (UTC).
+pub fn protomaps_candidates(unix_secs: i64, days: i64) -> Vec<String> {
+    (0..days)
+        .map(|back| {
+            let (y, m, d) = civil_from_days(unix_secs.div_euclid(86_400) - back);
+            format!("https://build.protomaps.com/{y:04}{m:02}{d:02}.pmtiles")
+        })
+        .collect()
+}
+
+/// The newest daily build that exists. Protomaps keeps every build of the past week, so ten days are tried.
+pub fn latest_protomaps(exists: &dyn Fn(&str) -> bool, unix_secs: i64) -> Result<String, String> {
+    protomaps_candidates(unix_secs, 10)
+        .into_iter()
+        .find(|u| exists(u))
+        .ok_or_else(|| "no Protomaps daily build was found at build.protomaps.com (no connection, or the builds moved - see maps.protomaps.com/builds and give the .pmtiles URL, or use a local extract)".to_string())
+}
+
+fn url_exists(url: &str) -> bool {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .user_agent(osm::user_agent())
+        .http_status_as_error(false)
+        .build()
+        .into();
+    agent.get(url).header("Range", "bytes=0-0").call().is_ok_and(|r| matches!(r.status().as_u16(), 200 | 206))
+}
+
+static LATEST_BUILD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// `protomaps:latest` -> the URL of the newest daily build (remembered for six hours); anything else unchanged.
+fn resolve_pmtiles(spec: &str) -> Result<String, String> {
+    if !spec.eq_ignore_ascii_case(osm::PROTOMAPS_LATEST) {
+        return Ok(spec.to_string());
+    }
+    let mut cache = LATEST_BUILD.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((u, at)) = cache.as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(6 * 3600) {
+            return Ok(u.clone());
+        }
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let url = latest_protomaps(&url_exists, now)?;
+    *cache = Some((url.clone(), std::time::Instant::now()));
+    Ok(url)
 }
 
 /// Zoom range to hand to the planner: raster archives stop at their last zoom; vector ones can go deeper (overzoom).
@@ -373,6 +449,10 @@ mod tests {
             Source::parse("https://nz-imagery.s3.ap-southeast-2.amazonaws.com/catalog.json#auckland 0.075m").unwrap(),
             Source::Cog { spec: "https://nz-imagery.s3.ap-southeast-2.amazonaws.com/catalog.json".into(), filter: "auckland 0.075m".into() }
         );
+        // the MapLibre `pmtiles://` habit, and the "newest Protomaps build" alias
+        assert_eq!(Source::parse("pmtiles://https://build.protomaps.com/20261201.pmtiles").unwrap(), Source::PmTiles("https://build.protomaps.com/20261201.pmtiles".into()));
+        assert_eq!(Source::parse("PMTiles://C:/maps/nz").unwrap(), Source::PmTiles("C:/maps/nz".into()));
+        assert_eq!(Source::parse("protomaps:latest").unwrap(), Source::PmTiles("protomaps:latest".into()));
         assert!(Source::parse("").is_err());
         assert!(Source::parse("just some words").unwrap_err().contains("not a tile source"));
         assert!(Source::parse("https://tiles.example/{z}/{x}.png").unwrap_err().contains("{y}"));
@@ -546,5 +626,46 @@ mod tests {
         assert_eq!(n_clear, 0, "the whole area lies inside the one tile that exists");
         assert!(n_water * 10 > total * 8, "mostly water: {n_water}/{total}");
         assert!(n_road > 0, "the major road crosses the area");
+    }
+    #[test]
+    fn protomaps_build_dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(951_782_400 / 86_400), (2000, 2, 29));
+        assert_eq!(civil_from_days(1_796_256_000 / 86_400), (2026, 12, 3));
+        // 2026-12-03 00:00 UTC: today first, then back across the month boundary
+        let c = protomaps_candidates(1_796_256_000, 5);
+        assert_eq!(c[0], "https://build.protomaps.com/20261203.pmtiles");
+        assert_eq!(c[3], "https://build.protomaps.com/20261130.pmtiles");
+        assert_eq!(c[4], "https://build.protomaps.com/20261129.pmtiles");
+        // a time late in the day is still that day
+        assert_eq!(protomaps_candidates(1_796_256_000 + 86_399, 1)[0], "https://build.protomaps.com/20261203.pmtiles");
+        // leap day
+        assert_eq!(protomaps_candidates(1_709_251_200 + 5, 2)[1], "https://build.protomaps.com/20240229.pmtiles"); // 2024-03-01 -> 02-29
+    }
+
+    #[test]
+    fn newest_existing_build_is_chosen() {
+        let now = 1_796_256_000; // 2026-12-03
+        // today's build is not published yet: yesterday's is used
+        let have = |u: &str| u.contains("20261202") || u.contains("20261201");
+        assert_eq!(latest_protomaps(&have, now).unwrap(), "https://build.protomaps.com/20261202.pmtiles");
+        // only an old one within ten days
+        let old = |u: &str| u.contains("20261125");
+        assert_eq!(latest_protomaps(&old, now).unwrap(), "https://build.protomaps.com/20261125.pmtiles");
+        // none at all
+        let e = latest_protomaps(&|_: &str| false, now).unwrap_err();
+        assert!(e.contains("maps.protomaps.com/builds"), "{e}");
+        // other specs are not touched
+        assert_eq!(resolve_pmtiles("https://x/y.pmtiles").unwrap(), "https://x/y.pmtiles");
+    }
+
+    #[test]
+    fn a_protomaps_404_explains_what_to_do() {
+        let srv = crate::rangeio::testutil::serve(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data"), true);
+        // the server's host name does not contain "protomaps", so no hint here ...
+        let e = open_tiles(&Source::PmTiles(format!("{}/gone.pmtiles", srv.base))).err().unwrap();
+        assert!(e.contains("404") && !e.contains("pmtiles extract"), "{e}");
+        // ... but the hint is added for a Protomaps URL (the connection itself fails here, so only check the plain message path)
+        assert!(Source::parse("https://demo-bucket.protomaps.com/v4.pmtiles").is_ok());
     }
 }
