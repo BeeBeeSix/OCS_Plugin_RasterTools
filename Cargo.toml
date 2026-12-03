@@ -1,6 +1,6 @@
 [package]
 name = "opencad-raster-plugin"
-version = "0.11.1"
+version = "0.12.1"
 edition = "2021"
 description = "Raster Tools add-on for Open CAD Studio — rectangular clip / hole / split, resize (drag, size, DPI), relink and find moved GIF/JPG/PNG/BMP/TIFF/WebP images."
 license = "GPL-3.0-only"

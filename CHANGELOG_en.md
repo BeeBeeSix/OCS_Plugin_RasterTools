@@ -11,7 +11,7 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 
 ## [Unreleased]
 
-## [0.11.1] - 2026-12-03
+
 
 ### Added
 - Geographic location with a **design point**: when `GEOGRAPHICLOCATION` pins a drawing point (design
