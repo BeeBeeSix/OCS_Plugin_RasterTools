@@ -11,6 +11,8 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-03
+
 
 
 ### Added

@@ -9,8 +9,8 @@ repository = "BeeBeeSix/OCS_Plugin_RasterTools"
 
 [opencad]
 # Must match API_VERSION exported by the linked ocs_plugin_api.
-# Open CAD Studio v2026.47 uses API 28.
-api_version = 28
+# Open CAD Studio v2026.48 uses API 33.
+api_version = 33
 ribbon_order = 60
 command_prefixes = ["RT_"]
 xdata_apps = []

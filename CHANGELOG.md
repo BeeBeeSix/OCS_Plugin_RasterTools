@@ -12,6 +12,8 @@ del rilascio.
 
 ## [Non rilasciato]
 
+## [0.12.1] - 2026-12-03
+
 ### Aggiunto
 - Ubicazione geografica con **punto di progetto**: quando `GEOGRAPHICLOCATION` collega un punto del disegno
   (punto di progetto) a una posizione reale (punto di riferimento, con eventuale nord ruotato e scala delle
@@ -32,6 +34,10 @@ del rilascio.
   Le tessere vettoriali sono disegnate con uno stile fisso (senza etichette) e restano nitide oltre l'ultimo livello.
 - Nuovo gruppo **Ubicazione** nella barra (`RT_GLRP`, `RT_GEO`). I comandi dei plugin compaiono nel completamento
   automatico dalla barra, quindi `RT_GEO` / `RT_GLRP` ora si trovano.
+  
+## [0.12.0] - 2026-11-30
+### Modificato
+- Ricompilato per Open CAD Studio v2026.48 (API plugin 33)
 
 ## [0.11.0] - 2026-11-23
 ### Modificato
