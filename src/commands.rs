@@ -1033,6 +1033,10 @@ fn attach_place(host: &mut dyn HostApi, args: &[&str]) {
         attach_world(host, &path, w, h);
         return;
     }
+    // A PNG whose pHYs gives different resolutions along x and y has non-square
+    // pixels: the image is placed at its true proportions (reported once it is
+    // placed, by `attach_apply`; nothing is printed before the tool starts).
+    let aspect = imgsize::png_phys(p).and_then(|f| f.aspect()).unwrap_or(1.0);
     let width = num(args.get(1).copied());
     let dpi = num(args.get(2).copied());
     let unit = args.get(3).copied().unwrap_or("MM");
@@ -1061,7 +1065,7 @@ fn attach_place(host: &mut dyn HostApi, args: &[&str]) {
         }
     };
     if let Some(px) = px {
-        let (name, ww, hh) = (file_name_only(&path), fmt_len(w as f64 * px), fmt_len(h as f64 * px));
+        let (name, ww, hh) = (file_name_only(&path), fmt_len(w as f64 * px), fmt_len(h as f64 * px * aspect));
         host.push_info(&tr!(
             format!("RT_ATTACH: {name} — {w}×{h} px, {ww} × {hh} unità.{pdf_note}"),
             format!("RT_ATTACH: {name} — {w}×{h} px, {ww} × {hh} units.{pdf_note}")
@@ -1069,11 +1073,12 @@ fn attach_place(host: &mut dyn HostApi, args: &[&str]) {
     } else if !pdf_note.is_empty() {
         host.push_info(&format!("RT_ATTACH:{pdf_note}"));
     }
-    host.start_interactive(Box::new(tools::AttachTool::new(path, w, h, px)));
+    host.start_interactive(Box::new(tools::AttachTool::new(path, w, h, px, aspect)));
 }
 
-/// `RT_ATTACHAPPLY <x> <y> <z> <pixel_size>` — insert the pending file with
-/// its bottom-left corner at x,y,z.
+/// `RT_ATTACHAPPLY <x> <y> <z> <pixel_size> [pixel_aspect]` — insert the
+/// pending file with its bottom-left corner at x,y,z. `pixel_size` is the width
+/// of a pixel; `pixel_aspect` (default 1) is its height divided by its width.
 fn attach_apply(host: &mut dyn HostApi, args: &[&str]) {
     let vals: Option<Vec<f64>> = (0..4).map(|i| num(args.get(i).copied())).collect();
     let (Some(v), Some(path)) = (vals, take_pending_path()) else {
@@ -1081,7 +1086,8 @@ fn attach_apply(host: &mut dyn HostApi, args: &[&str]) {
         return;
     };
     let px = v[3];
-    if !valid_factor(px) {
+    let aspect = num(args.get(4).copied()).unwrap_or(1.0);
+    if !valid_factor(px) || !valid_factor(aspect) {
         host.push_error(tr!("RT_ATTACH: dimensione non valida.", "RT_ATTACH: invalid size."));
         return;
     }
@@ -1092,7 +1098,20 @@ fn attach_apply(host: &mut dyn HostApi, args: &[&str]) {
             return;
         }
     };
-    place_image(host, &path, (w, h), [v[0], v[1], v[2]], [px, 0.0, 0.0], [0.0, px, 0.0], "");
+    let extra = match imgsize::png_phys(Path::new(&path)).filter(|_| aspect != 1.0) {
+        Some(f) => {
+            let res = match f.dpi() {
+                Some((dx, dy)) => format!("{} × {} DPI", fmt_len(dx), fmt_len(dy)),
+                None => format!("{}:{}", f.x, f.y),
+            };
+            tr!(
+                format!(" PNG con pixel non quadrati (pHYs {res}): altezza del pixel = {} × larghezza.", fmt_len(aspect)),
+                format!(" PNG with non-square pixels (pHYs {res}): pixel height = {} × width.", fmt_len(aspect))
+            )
+        }
+        None => String::new(),
+    };
+    place_image(host, &path, (w, h), [v[0], v[1], v[2]], [px, 0.0, 0.0], [0.0, px * aspect, 0.0], &extra);
 }
 
 /// Insert `path` (`w`×`h` px) with its bottom-left corner at `ins` and the

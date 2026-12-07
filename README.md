@@ -1,10 +1,7 @@
 # opencad-raster-plugin — Raster Tools for Open CAD Studio
 
 **English** · [Italiano](README.it.md)
-- Rebuilt for Open CAD Studio v2026.47 (plugin API 28)
-
-**Issue with 2026.46** - Image Transparency by color doesn't trigger a reload (reports 'stale'). 
-Close drawing - reopen and if transparency is not shown use the RT_ALPHAON command
+- Rebuilt for Open CAD Studio v2026.49 (plugin API 46)
 
 > **Draft project** It comes with no warranty (see the GPL-3.0 licence): keep a copy of your
 > drawings before using it on real work. Early version (0.x): features may

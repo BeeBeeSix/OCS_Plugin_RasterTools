@@ -10,10 +10,16 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 **[Unreleased]** into the new version when a release is made.
 
 ## [Unreleased]
+### Modified
+- Recompiled for Open CAD Studio v2026.49 (API plugin 46)
+
+### Added
+- PNG files with **non-square pixels**: when the `pHYs` chunk gives different resolutions along x and y
+  (for example 300 × 150 DPI), `RT_ATTACH` (screen, width, DPI and pixel modes) places the image at its true
+  proportions instead of stretching it as if the pixels were square, and reports the resolution it found.
+  Square pixels, and rounding differences between the axes, are left as they were.
 
 ## [0.12.1] - 2026-12-03
-
-
 
 ### Added
 - Geographic location with a **design point**: when `GEOGRAPHICLOCATION` pins a drawing point (design

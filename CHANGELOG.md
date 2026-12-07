@@ -11,6 +11,13 @@ lo script `scripts/release.ps1` le sposta nella nuova versione al momento
 del rilascio.
 
 ## [Non rilasciato]
+### Modificato
+- Ricompilato per Open CAD Studio v2026.49 (API plugin 46)
+### Aggiunto
+- File PNG con **pixel non quadrati**: quando il blocco `pHYs` indica risoluzioni diverse in x e in y
+  (ad esempio 300 × 150 DPI), `RT_ATTACH` (modi a schermo, per larghezza, a DPI e a pixel) inserisce
+  l'immagine con le proporzioni reali invece di deformarla come se i pixel fossero quadrati, e riporta la
+  risoluzione trovata. I pixel quadrati e le differenze di arrotondamento tra gli assi restano come prima.
 
 ## [0.12.1] - 2026-12-03
 

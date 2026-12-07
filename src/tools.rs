@@ -1325,7 +1325,7 @@ const ATTACH_MODES: Options = &[
     ("WIDTH", "Larghezza nel disegno", "Width in the drawing"),
     ("DPI", "Risoluzione di stampa (DPI)", "Print resolution (DPI)"),
     ("PIXEL", "1 pixel = 1 unità di disegno", "1 pixel = 1 drawing unit"),
-    ("WORLD", "File world (.pgw/.tfw/.jgw…) accanto all'immagine: posizione e scala dalle coordinate", "World file (.pgw/.tfw/.jgw…) beside the image: position and scale from its coordinates"),
+    ("WORLD", "File world (.pgw/.tfw/.jgw…) accanto all'immagine: posizione e scala - or GeoTiff Header", "World file (.pgw/.tfw/.jgw…) beside the image: position and scale - or GeoTiff Header"),
 ];
 
 pub struct AttachDialog {
@@ -1466,19 +1466,21 @@ pub struct AttachTool {
     path: String,
     w: f64,
     h: f64,
-    /// Size of one pixel in drawing units, when already decided.
+    /// Width of one pixel in drawing units, when already decided.
     px: Option<f64>,
+    /// Height of a pixel divided by its width (1 = square; a PNG `pHYs` can say otherwise).
+    aspect: f64,
     ins: Option<P3>,
     msg: Option<String>,
 }
 
 impl AttachTool {
-    pub fn new(path: String, w: u32, h: u32, px: Option<f64>) -> Self {
-        AttachTool { path, w: w as f64, h: h as f64, px, ins: None, msg: None }
+    pub fn new(path: String, w: u32, h: u32, px: Option<f64>, aspect: f64) -> Self {
+        AttachTool { path, w: w as f64, h: h as f64, px, aspect, ins: None, msg: None }
     }
 
     fn frame_ring(&self, corner: P3, px: f64) -> Vec<P3> {
-        let (ww, hh, z) = (self.w * px, self.h * px, corner[2]);
+        let (ww, hh, z) = (self.w * px, self.h * px * self.aspect, corner[2]);
         vec![
             corner,
             [corner[0] + ww, corner[1], z],
@@ -1490,7 +1492,7 @@ impl AttachTool {
 
     fn finish(&mut self, corner: P3, px: f64) -> CommandStep {
         commands::set_pending_path(self.path.clone());
-        CommandStep::Dispatch(format!("RT_ATTACHAPPLY {} {} {} {}", corner[0], corner[1], corner[2], px))
+        CommandStep::Dispatch(format!("RT_ATTACHAPPLY {} {} {} {} {}", corner[0], corner[1], corner[2], px, self.aspect))
     }
 }
 
@@ -1519,7 +1521,7 @@ impl InteractiveCommand for AttachTool {
                 self.ins = Some(pt);
                 CommandStep::NeedPoint
             }
-            Some(a) => match geom::fit_proportional(a, pt, self.w, self.h) {
+            Some(a) => match geom::fit_proportional(a, pt, self.w, self.h * self.aspect) {
                 Some((corner, px)) => self.finish(corner, px),
                 None => {
                     self.msg = Some(tr!("l'angolo opposto coincide con il primo", "the opposite corner is the same as the first").into());
@@ -1542,7 +1544,7 @@ impl InteractiveCommand for AttachTool {
         }
         match self.ins {
             None => Vec::new(),
-            Some(a) => match geom::fit_proportional(a, pt, self.w, self.h) {
+            Some(a) => match geom::fit_proportional(a, pt, self.w, self.h * self.aspect) {
                 Some((corner, px)) => vec![
                     PreviewWire::with_color(self.frame_ring(corner, px), CYAN),
                     PreviewWire::line(a, pt, Some(GREY)),

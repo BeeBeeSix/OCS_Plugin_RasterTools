@@ -18,6 +18,64 @@ pub fn is_raster_name(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A PNG `pHYs` chunk: pixels per unit along x and y.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Phys {
+    pub x: u32,
+    pub y: u32,
+    /// The unit is the metre; otherwise only the ratio `x : y` is meaningful.
+    pub metre: bool,
+}
+
+impl Phys {
+    /// Height of a pixel divided by its width (`x / y`), when the pixels are
+    /// visibly not square. Rounding of 72 / 96 / 300 DPI to whole pixels per
+    /// metre (a 0.04 % difference between the axes) does not count.
+    pub fn aspect(&self) -> Option<f64> {
+        let a = self.x as f64 / self.y as f64;
+        ((a - 1.0).abs() > 1e-3 && (1.0 / 64.0..=64.0).contains(&a)).then_some(a)
+    }
+
+    /// Dots per inch along x and y, when the unit is the metre.
+    pub fn dpi(&self) -> Option<(f64, f64)> {
+        self.metre.then(|| (self.x as f64 * 0.0254, self.y as f64 * 0.0254))
+    }
+}
+
+/// The `pHYs` of the PNG at `path`; `None` for other formats, no chunk, or
+/// a chunk that is not usable.
+pub fn png_phys(path: &Path) -> Option<Phys> {
+    png_phys_from_reader(&mut BufReader::new(File::open(path).ok()?))
+}
+
+/// [`png_phys`] from any seekable byte source. `pHYs` must come before the
+/// first `IDAT`, so only the chunk headers up to there are read.
+pub fn png_phys_from_reader<R: Read + Seek>(r: &mut R) -> Option<Phys> {
+    let mut sig = [0u8; 8];
+    r.read_exact(&mut sig).ok()?;
+    if &sig != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    for _ in 0..64 {
+        let mut head = [0u8; 8];
+        r.read_exact(&mut head).ok()?;
+        let len = be32(&head[0..4]);
+        match &head[4..8] {
+            b"pHYs" if len == 9 => {
+                let mut d = [0u8; 9];
+                r.read_exact(&mut d).ok()?;
+                let (x, y) = (be32(&d[0..4]), be32(&d[4..8]));
+                return (x > 0 && y > 0).then_some(Phys { x, y, metre: d[8] == 1 });
+            }
+            b"IDAT" | b"IEND" => return None,
+            _ => {
+                r.seek(SeekFrom::Current(len as i64 + 4)).ok()?;
+            }
+        }
+    }
+    None
+}
+
 fn bad(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
@@ -212,6 +270,68 @@ mod tests {
         b.extend_from_slice(&480u32.to_be_bytes());
         b.extend_from_slice(&[8, 2, 0, 0, 0]);
         assert_eq!(dims(b), (640, 480));
+    }
+
+    /// A PNG header followed by the given chunks (type, data), CRCs zeroed.
+    fn png_with(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut all = vec![(b"IHDR", {
+            let mut d = 640u32.to_be_bytes().to_vec();
+            d.extend_from_slice(&480u32.to_be_bytes());
+            d.extend_from_slice(&[8, 2, 0, 0, 0]);
+            d
+        })];
+        all.extend(chunks.iter().map(|(t, d)| (*t, d.clone())));
+        for (t, d) in all {
+            b.extend_from_slice(&(d.len() as u32).to_be_bytes());
+            b.extend_from_slice(t);
+            b.extend_from_slice(&d);
+            b.extend_from_slice(&[0; 4]);
+        }
+        b
+    }
+
+    fn phys_data(x: u32, y: u32, unit: u8) -> Vec<u8> {
+        let mut d = x.to_be_bytes().to_vec();
+        d.extend_from_slice(&y.to_be_bytes());
+        d.push(unit);
+        d
+    }
+
+    fn phys(bytes: Vec<u8>) -> Option<Phys> {
+        png_phys_from_reader(&mut Cursor::new(bytes))
+    }
+
+    #[test]
+    fn png_phys_asymmetric_and_square() {
+        // 300 x 150 DPI (11811 x 5906 pixels per metre): pixels twice as tall as wide.
+        let p = phys(png_with(&[(b"gAMA", vec![0; 4]), (b"pHYs", phys_data(11811, 5906, 1)), (b"IDAT", vec![0; 4])])).unwrap();
+        assert_eq!(p, Phys { x: 11811, y: 5906, metre: true });
+        assert!((p.aspect().unwrap() - 2.0).abs() < 1e-3);
+        let (dx, dy) = p.dpi().unwrap();
+        assert!((dx - 300.0).abs() < 0.05 && (dy - 150.0).abs() < 0.05);
+        // taller than wide the other way, unit unknown: ratio only
+        let p = phys(png_with(&[(b"pHYs", phys_data(1, 2, 0))])).unwrap();
+        assert_eq!((p.aspect(), p.dpi()), (Some(0.5), None));
+        // square, and square to within rounding: no correction
+        for (x, y) in [(2835, 2835), (2835, 2834)] {
+            assert_eq!(phys(png_with(&[(b"pHYs", phys_data(x, y, 1))])).unwrap().aspect(), None);
+        }
+    }
+
+    #[test]
+    fn png_phys_absent_or_unusable() {
+        // no chunk, chunk after IDAT, zero value, wrong length, truncated, not a PNG
+        assert_eq!(phys(png_with(&[(b"IDAT", vec![0; 4])])), None);
+        assert_eq!(phys(png_with(&[(b"IDAT", vec![0; 4]), (b"pHYs", phys_data(1, 2, 1))])), None);
+        assert_eq!(phys(png_with(&[(b"pHYs", phys_data(0, 2, 1))])), None);
+        assert_eq!(phys(png_with(&[(b"pHYs", vec![0; 8])])), None);
+        let mut cut = png_with(&[(b"tEXt", vec![0; 50])]);
+        cut.truncate(60);
+        assert_eq!(phys(cut), None);
+        assert_eq!(phys(b"GIF89a....".to_vec()), None);
+        // an absurd ratio is not applied
+        assert_eq!(phys(png_with(&[(b"pHYs", phys_data(1, 1000, 0))])).unwrap().aspect(), None);
     }
 
     #[test]
