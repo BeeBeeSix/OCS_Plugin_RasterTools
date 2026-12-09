@@ -1,45 +1,31 @@
+import json
 import os
 import subprocess
 import sys
+
+if os.name == "nt" and hasattr(os, "add_dll_directory"):
+    o4w_root = os.environ.get("OSGEO4W_ROOT", "")
+    for sub in (r"bin", r"apps\Qt6\bin", r"apps\Qt5\bin"):
+        dll_dir = os.path.join(o4w_root, sub)
+        if os.path.isdir(dll_dir):
+            os.add_dll_directory(dll_dir)
 
 try:
     from PyQt6.QtCore import QThread, pyqtSignal
     from PyQt6.QtGui import QFont
     from PyQt6.QtWidgets import (
-        QApplication,
-        QComboBox,
-        QFileDialog,
-        QGridLayout,
-        QGroupBox,
-        QHBoxLayout,
-        QLabel,
-        QLineEdit,
-        QMessageBox,
-        QProgressBar,
-        QPushButton,
-        QTextEdit,
-        QVBoxLayout,
-        QWidget,
+        QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout,
+        QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+        QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
     )
     QT_VER = 6
 except ImportError:
     from PyQt5.QtCore import QThread, pyqtSignal
     from PyQt5.QtGui import QFont
     from PyQt5.QtWidgets import (
-        QApplication,
-        QComboBox,
-        QFileDialog,
-        QGridLayout,
-        QGroupBox,
-        QHBoxLayout,
-        QLabel,
-        QLineEdit,
-        QMessageBox,
-        QProgressBar,
-        QPushButton,
-        QTextEdit,
-        QVBoxLayout,
-        QWidget,
+        QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout,
+        QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+        QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
     )
     QT_VER = 5
 
@@ -49,44 +35,43 @@ class ConversionWorker(QThread):
     progress_signal = pyqtSignal(int)
     finished_signal = pyqtSignal(int, int)
 
-    def __init__(self, ecw_files, in_dir, out_dir, fmt, profile):
+    def __init__(self, ecw_files, in_dir, out_dir, fmt, profile, worldfile, target_epsg):
         super().__init__()
         self.ecw_files = ecw_files
         self.in_dir = in_dir
         self.out_dir = out_dir
         self.fmt = fmt
         self.profile = profile
+        self.worldfile = worldfile
+        self.target_epsg = target_epsg.strip()
         self.cancel_requested = False
 
     def request_cancel(self):
         self.cancel_requested = True
 
     def build_gdal_command(self, in_path, out_path):
-        cmd = ["gdal_translate"]
+        use_warp = bool(self.target_epsg)
+        cmd = ["gdalwarp", "-overwrite", "-multi", "-wo", "NUM_THREADS=ALL_CPUS", "-r", "bilinear"] if use_warp else ["gdal_translate"]
+
+        if use_warp:
+            srs = self.target_epsg if ":" in self.target_epsg else f"EPSG:{self.target_epsg}"
+            cmd.extend(["-t_srs", srs])
 
         if self.fmt == "GeoTIFF":
             if "Cloud Optimized" in self.profile:
                 cmd.extend(["-of", "COG", "-co", "COMPRESS=JPEG", "-co", "QUALITY=85", "-co", "NUM_THREADS=ALL_CPUS"])
             elif "RGB Aerial" in self.profile:
                 cmd.extend([
-                    "-of", "GTiff",
-                    "-co", "COMPRESS=JPEG",
-                    "-co", "TILED=YES",
-                    "-co", "PHOTOMETRIC=YCBCR",
-                    "-co", "JPEG_QUALITY=85",
-                    "-co", "BIGTIFF=IF_SAFER",
-                    "-co", "NUM_THREADS=ALL_CPUS",
+                    "-of", "GTiff", "-co", "COMPRESS=JPEG", "-co", "TILED=YES",
+                    "-co", "PHOTOMETRIC=YCBCR", "-co", "JPEG_QUALITY=85",
+                    "-co", "BIGTIFF=IF_SAFER", "-co", "NUM_THREADS=ALL_CPUS",
                 ])
-            else:  # Lossless
+            else:
                 cmd.extend([
-                    "-of", "GTiff",
-                    "-co", "COMPRESS=DEFLATE",
-                    "-co", "PREDICTOR=2",
-                    "-co", "TILED=YES",
-                    "-co", "BIGTIFF=IF_SAFER",
-                    "-co", "NUM_THREADS=ALL_CPUS",
+                    "-of", "GTiff", "-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=2",
+                    "-co", "TILED=YES", "-co", "BIGTIFF=IF_SAFER", "-co", "NUM_THREADS=ALL_CPUS",
                 ])
-        else:  # JP2
+        else:
             cmd.extend(["-of", "JP2OpenJPEG", "-co", "NUM_THREADS=ALL_CPUS"])
             if "Quality 25%" in self.profile:
                 cmd.extend(["-co", "QUALITY=25", "-co", "REVERSIBLE=NO"])
@@ -98,15 +83,31 @@ class ConversionWorker(QThread):
         cmd.extend([in_path, out_path])
         return cmd
 
+    def write_worldfile(self, raster_path, startupinfo, gdal_env):
+        info = subprocess.run(
+            ["gdalinfo", "-json", "-noct", "-nomd", raster_path],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env
+        )
+        if info.returncode != 0:
+            raise RuntimeError(f"gdalinfo failed: {info.stderr.strip()}")
+        gt = json.loads(info.stdout)["geoTransform"]
+        x_center = gt[0] + (gt[1] / 2.0) + (gt[2] / 2.0)
+        y_center = gt[3] + (gt[4] / 2.0) + (gt[5] / 2.0)
+        wf_ext = ".tfw" if self.fmt == "GeoTIFF" else ".j2w"
+        wf_path = os.path.splitext(raster_path)[0] + wf_ext
+        with open(wf_path, "w", encoding="utf-8") as f:
+            f.write(f"{gt[1]:.10f}\n{gt[4]:.10f}\n{gt[2]:.10f}\n{gt[5]:.10f}\n{x_center:.10f}\n{y_center:.10f}\n")
+
     def run(self):
         ext = ".tif" if self.fmt == "GeoTIFF" else ".jp2"
         success_count = 0
         total = len(self.ecw_files)
-
-        startupinfo = None
-        if os.name == "nt":
-            startupinfo = subprocess.STARTUPINFO()
+        startupinfo = subprocess.STARTUPINFO() if os.name == "nt" else None
+        if startupinfo:
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+
+        gdal_env = os.environ.copy()
+        gdal_env["GDAL_PAM_ENABLED"] = "NO"
 
         for idx, in_path in enumerate(self.ecw_files, 1):
             if self.cancel_requested:
@@ -114,39 +115,31 @@ class ConversionWorker(QThread):
                 break
 
             rel_path = os.path.relpath(in_path, self.in_dir)
-            base_name = os.path.splitext(rel_path)[0]
-            out_path = os.path.join(self.out_dir, base_name + ext)
-
+            out_path = os.path.join(self.out_dir, os.path.splitext(rel_path)[0] + ext)
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
             cmd = self.build_gdal_command(in_path, out_path)
 
             self.log_signal.emit(f"[{idx}/{total}] Converting: {rel_path}")
             try:
-                result = subprocess.run(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    startupinfo=startupinfo,
-                )
-                if result.returncode == 0:
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env)
+                if res.returncode == 0:
+                    if self.worldfile:
+                        self.write_worldfile(out_path, startupinfo, gdal_env)
                     success_count += 1
                 else:
-                    self.log_signal.emit(f"  ERROR on {rel_path}: {result.stderr.strip()}")
-            except FileNotFoundError:
-                self.log_signal.emit("CRITICAL ERROR: 'gdal_translate' not found. Run via OSGeo4W Shell or launcher.")
-                break
+                    self.log_signal.emit(f"  ERROR on {rel_path}: {res.stderr.strip()}")
             except Exception as e:
                 self.log_signal.emit(f"  EXCEPTION on {rel_path}: {str(e)}")
 
             self.progress_signal.emit(idx)
 
         self.finished_signal.emit(success_count, total)
+
 class ECWConverterWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"ECW Batch Converter (GDAL / PyQt{QT_VER})")
-        self.resize(650, 500)
+        self.resize(650, 540)
         self.worker = None
         self.setup_ui()
 
@@ -175,7 +168,7 @@ class ECWConverterWindow(QWidget):
         main_layout.addWidget(dir_group)
 
         # --- Conversion Settings Group ---
-        opts_group = QGroupBox("Conversion Settings")
+        opts_group = QGroupBox("Conversion & Spatial Settings")
         opts_layout = QGridLayout()
 
         opts_layout.addWidget(QLabel("Output Format:"), 0, 0)
@@ -187,8 +180,17 @@ class ECWConverterWindow(QWidget):
         opts_layout.addWidget(QLabel("Compression Profile:"), 1, 0)
         self.profile_combo = QComboBox()
         opts_layout.addWidget(self.profile_combo, 1, 1)
-        opts_layout.setColumnStretch(1, 1)
 
+        opts_layout.addWidget(QLabel("Target EPSG (Optional):"), 2, 0)
+        self.epsg_edit = QLineEdit()
+        self.epsg_edit.setPlaceholderText("Leave blank to keep source CRS (e.g., 2193)")
+        opts_layout.addWidget(self.epsg_edit, 2, 1)
+
+        self.worldfile_chk = QCheckBox("Generate external World File (.tfw / .j2w)")
+        self.worldfile_chk.setChecked(True)
+        opts_layout.addWidget(self.worldfile_chk, 3, 0, 1, 2)
+
+        opts_layout.setColumnStretch(1, 1)
         opts_group.setLayout(opts_layout)
         main_layout.addWidget(opts_group)
 
@@ -276,11 +278,17 @@ class ECWConverterWindow(QWidget):
 
         os.makedirs(out_dir, exist_ok=True)
 
+        target_epsg = self.epsg_edit.text().strip()
+        worldfile = self.worldfile_chk.isChecked()
+
         self.start_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
         self.progress.setMaximum(len(ecw_files))
         self.progress.setValue(0)
-        self.append_log(f"Found {len(ecw_files)} ECW file(s). Starting conversion...")
+
+        mode_info = f" | Reproject: {target_epsg}" if target_epsg else ""
+        wf_info = " | WorldFile: ON" if worldfile else ""
+        self.append_log(f"Found {len(ecw_files)} ECW file(s){mode_info}{wf_info}. Starting...")
 
         self.worker = ConversionWorker(
             ecw_files,
@@ -288,6 +296,8 @@ class ECWConverterWindow(QWidget):
             out_dir,
             self.format_combo.currentText(),
             self.profile_combo.currentText(),
+            worldfile,
+            target_epsg,
         )
         self.worker.log_signal.connect(self.append_log)
         self.worker.progress_signal.connect(self.progress.setValue)
@@ -305,7 +315,6 @@ class ECWConverterWindow(QWidget):
         self.start_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self.worker = None
-
 
 if __name__ == "__main__":
     app = QApplication.instance()
