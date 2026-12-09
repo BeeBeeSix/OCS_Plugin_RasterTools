@@ -2,6 +2,8 @@
 
 A Windows desktop GUI utility built on **PyQt5/PyQt6** and **GDAL** (via QGIS / OSGeo4W) for batch-converting proprietary `.ecw` (Enhanced Compression Wavelet) rasters into **GeoTIFF** or **JPEG 2000 (`.jp2`)** formats—specifically tuned for both GIS and CAD workflows (such as OpenCAD Studio, BricsCAD, and AutoCAD).
 
+<img width="600" height="550" alt="image" src="https://github.com/user-attachments/assets/ba8291e6-f00f-46b2-8e6e-9cf13f7dc32c" />
+
 ---
 
 ## Key Features
@@ -63,4 +65,4 @@ A Windows desktop GUI utility built on **PyQt5/PyQt6** and **GDAL** (via QGIS / 
 
 ## License
 
-MIT License
+GPL3 License
