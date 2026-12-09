@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ try:
     from PyQt6.QtWidgets import (
         QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout,
         QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-        QProgressBar, QPushButton, QTextEdit, QVBoxLayout, QWidget,
+        QProgressBar, QPushButton, QSpinBox, QTextEdit, QVBoxLayout, QWidget,
     )
     QT_VER = 6
 except ImportError:
@@ -35,7 +36,7 @@ class ConversionWorker(QThread):
     progress_signal = pyqtSignal(int)
     finished_signal = pyqtSignal(int, int)
 
-    def __init__(self, ecw_files, in_dir, out_dir, fmt, profile, worldfile, target_epsg):
+    def __init__(self, ecw_files, in_dir, out_dir, fmt, profile, worldfile, target_epsg, split_tiles, max_tile_px):
         super().__init__()
         self.ecw_files = ecw_files
         self.in_dir = in_dir
@@ -44,18 +45,22 @@ class ConversionWorker(QThread):
         self.profile = profile
         self.worldfile = worldfile
         self.target_epsg = target_epsg.strip()
+        self.split_tiles = split_tiles
+        self.max_tile_px = max_tile_px
         self.cancel_requested = False
 
     def request_cancel(self):
         self.cancel_requested = True
 
-    def build_gdal_command(self, in_path, out_path):
+    def build_gdal_command(self, in_path, out_path, srcwin=None):
         use_warp = bool(self.target_epsg)
         cmd = ["gdalwarp", "-overwrite", "-multi", "-wo", "NUM_THREADS=ALL_CPUS", "-r", "bilinear"] if use_warp else ["gdal_translate"]
 
         if use_warp:
             srs = self.target_epsg if ":" in self.target_epsg else f"EPSG:{self.target_epsg}"
             cmd.extend(["-t_srs", srs])
+        elif srcwin:
+            cmd.extend(["-srcwin", str(srcwin[0]), str(srcwin[1]), str(srcwin[2]), str(srcwin[3])])
 
         if self.fmt == "GeoTIFF":
             if "Cloud Optimized" in self.profile:
@@ -72,7 +77,12 @@ class ConversionWorker(QThread):
                     "-co", "TILED=YES", "-co", "BIGTIFF=IF_SAFER", "-co", "NUM_THREADS=ALL_CPUS",
                 ])
         else:
-            cmd.extend(["-of", "JP2OpenJPEG", "-co", "NUM_THREADS=ALL_CPUS"])
+            cmd.extend([
+                "-of", "JP2OpenJPEG",
+                "-co", "PROGRESSION=RLCP",
+                "-co", "PROFILE=PROFILE_1",
+                "-co", "NUM_THREADS=ALL_CPUS",
+            ])
             if "Quality 25%" in self.profile:
                 cmd.extend(["-co", "QUALITY=25", "-co", "REVERSIBLE=NO"])
             elif "Quality 50%" in self.profile:
@@ -82,6 +92,28 @@ class ConversionWorker(QThread):
 
         cmd.extend([in_path, out_path])
         return cmd
+    def get_raster_size(self, raster_path, startupinfo, gdal_env):
+        info = subprocess.run(
+            ["gdalinfo", "-json", "-noct", "-nomd", raster_path],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env
+        )
+        if info.returncode != 0:
+            raise RuntimeError(f"gdalinfo failed: {info.stderr.strip()}")
+        return json.loads(info.stdout)["size"]
+
+    def build_overviews(self, tif_path, startupinfo, gdal_env):
+        if "Cloud Optimized" in self.profile:
+            return
+        comp = "JPEG" if "RGB Aerial" in self.profile else "DEFLATE"
+        cmd = [
+            "gdaladdo", "-r", "average",
+            "--config", "COMPRESS_OVERVIEW", comp,
+            "--config", "INTERLEAVE_OVERVIEW", "PIXEL",
+            tif_path, "2", "4", "8", "16", "32",
+        ]
+        if comp == "JPEG":
+            cmd.extend(["--config", "PHOTOMETRIC_OVERVIEW", "YCBCR"])
+        subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env)
 
     def write_worldfile(self, raster_path, startupinfo, gdal_env):
         info = subprocess.run(
@@ -98,6 +130,57 @@ class ConversionWorker(QThread):
         with open(wf_path, "w", encoding="utf-8") as f:
             f.write(f"{gt[1]:.10f}\n{gt[4]:.10f}\n{gt[2]:.10f}\n{gt[5]:.10f}\n{x_center:.10f}\n{y_center:.10f}\n")
 
+    def finalize_output(self, out_path, startupinfo, gdal_env):
+        if self.fmt == "GeoTIFF":
+            self.build_overviews(out_path, startupinfo, gdal_env)
+        if self.worldfile:
+            self.write_worldfile(out_path, startupinfo, gdal_env)
+
+    def convert_single(self, in_path, base_out, ext, startupinfo, gdal_env):
+        w, h = self.get_raster_size(in_path, startupinfo, gdal_env)
+        if not self.split_tiles or (w <= self.max_tile_px and h <= self.max_tile_px):
+            out_path = base_out + ext
+            res = subprocess.run(self.build_gdal_command(in_path, out_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env)
+            if res.returncode != 0:
+                raise RuntimeError(res.stderr.strip())
+            self.finalize_output(out_path, startupinfo, gdal_env)
+            return 1
+
+        cols = math.ceil(w / self.max_tile_px)
+        rows = math.ceil(h / self.max_tile_px)
+        self.log_signal.emit(f"  Splitting {w}x{h}px into {cols}x{rows} grid ({cols * rows} tiles)...")
+        src_path = in_path
+        tmp_vrt = None
+        if self.target_epsg:
+            tmp_vrt = base_out + "_tmp_reproj.vrt"
+            srs = self.target_epsg if ":" in self.target_epsg else f"EPSG:{self.target_epsg}"
+            subprocess.run(["gdalwarp", "-of", "VRT", "-t_srs", srs, "-r", "bilinear", in_path, tmp_vrt], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env, check=True)
+            src_path = tmp_vrt
+            w, h = self.get_raster_size(src_path, startupinfo, gdal_env)
+            cols, rows = math.ceil(w / self.max_tile_px), math.ceil(h / self.max_tile_px)
+
+        tiles_made = 0
+        try:
+            for r in range(rows):
+                for c in range(cols):
+                    if self.cancel_requested:
+                        return tiles_made
+                    xoff, yoff = c * self.max_tile_px, r * self.max_tile_px
+                    tw, th = min(self.max_tile_px, w - xoff), min(self.max_tile_px, h - yoff)
+                    tile_out = f"{base_out}_r{r + 1:02d}_c{c + 1:02d}{ext}"
+                    saved_epsg, self.target_epsg = self.target_epsg, ""
+                    cmd = self.build_gdal_command(src_path, tile_out, srcwin=(xoff, yoff, tw, th))
+                    self.target_epsg = saved_epsg
+                    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env)
+                    if res.returncode != 0:
+                        raise RuntimeError(res.stderr.strip())
+                    self.finalize_output(tile_out, startupinfo, gdal_env)
+                    tiles_made += 1
+        finally:
+            if tmp_vrt and os.path.exists(tmp_vrt):
+                os.remove(tmp_vrt)
+        return tiles_made
+
     def run(self):
         ext = ".tif" if self.fmt == "GeoTIFF" else ".jp2"
         success_count = 0
@@ -113,33 +196,25 @@ class ConversionWorker(QThread):
             if self.cancel_requested:
                 self.log_signal.emit("Batch conversion cancelled by user.")
                 break
-
             rel_path = os.path.relpath(in_path, self.in_dir)
-            out_path = os.path.join(self.out_dir, os.path.splitext(rel_path)[0] + ext)
-            os.makedirs(os.path.dirname(out_path), exist_ok=True)
-            cmd = self.build_gdal_command(in_path, out_path)
-
-            self.log_signal.emit(f"[{idx}/{total}] Converting: {rel_path}")
+            base_out = os.path.join(self.out_dir, os.path.splitext(rel_path)[0])
+            os.makedirs(os.path.dirname(base_out), exist_ok=True)
+            self.log_signal.emit(f"[{idx}/{total}] Processing: {rel_path}")
             try:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, startupinfo=startupinfo, env=gdal_env)
-                if res.returncode == 0:
-                    if self.worldfile:
-                        self.write_worldfile(out_path, startupinfo, gdal_env)
-                    success_count += 1
-                else:
-                    self.log_signal.emit(f"  ERROR on {rel_path}: {res.stderr.strip()}")
+                count = self.convert_single(in_path, base_out, ext, startupinfo, gdal_env)
+                if count > 1:
+                    self.log_signal.emit(f"  Created {count} tiles.")
+                success_count += 1
             except Exception as e:
-                self.log_signal.emit(f"  EXCEPTION on {rel_path}: {str(e)}")
-
+                self.log_signal.emit(f"  ERROR on {rel_path}: {str(e)}")
             self.progress_signal.emit(idx)
 
         self.finished_signal.emit(success_count, total)
-
 class ECWConverterWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"ECW Batch Converter (GDAL / PyQt{QT_VER})")
-        self.resize(650, 540)
+        self.resize(660, 570)
         self.worker = None
         self.setup_ui()
 
@@ -167,8 +242,8 @@ class ECWConverterWindow(QWidget):
         dir_group.setLayout(dir_layout)
         main_layout.addWidget(dir_group)
 
-        # --- Conversion Settings Group ---
-        opts_group = QGroupBox("Conversion & Spatial Settings")
+        # --- Conversion & Spatial Settings Group ---
+        opts_group = QGroupBox("Conversion, Spatial & CAD Tiling Settings")
         opts_layout = QGridLayout()
 
         opts_layout.addWidget(QLabel("Output Format:"), 0, 0)
@@ -189,6 +264,21 @@ class ECWConverterWindow(QWidget):
         self.worldfile_chk = QCheckBox("Generate external World File (.tfw / .j2w)")
         self.worldfile_chk.setChecked(True)
         opts_layout.addWidget(self.worldfile_chk, 3, 0, 1, 2)
+
+        tile_row = QHBoxLayout()
+        self.split_chk = QCheckBox("Split oversized rasters into grid tiles (Max px):")
+        self.split_chk.setChecked(True)
+        self.split_chk.toggled.connect(self.on_split_toggled)
+        tile_row.addWidget(self.split_chk)
+
+        self.tile_spin = QSpinBox()
+        self.tile_spin.setRange(1024, 32768)
+        self.tile_spin.setSingleStep(1024)
+        self.tile_spin.setValue(8192)
+        self.tile_spin.setSuffix(" px")
+        tile_row.addWidget(self.tile_spin)
+        tile_row.addStretch()
+        opts_layout.addLayout(tile_row, 4, 0, 1, 2)
 
         opts_layout.setColumnStretch(1, 1)
         opts_group.setLayout(opts_layout)
@@ -223,19 +313,22 @@ class ECWConverterWindow(QWidget):
         log_group.setLayout(log_layout)
         main_layout.addWidget(log_group)
 
+    def on_split_toggled(self, checked):
+        self.tile_spin.setEnabled(checked)
+
     def on_format_change(self, fmt):
         self.profile_combo.clear()
         if fmt == "GeoTIFF":
             self.profile_combo.addItems([
-                "RGB Aerial (JPEG 85%, Tiled, YCbCr)",
+                "RGB Aerial (JPEG 85%, Tiled, YCbCr + Overviews)",
                 "Cloud Optimized GeoTIFF (COG - JPEG 85%)",
-                "Lossless (DEFLATE, Tiled - Best for DEM/CAD)",
+                "Lossless (DEFLATE, Tiled + Overviews - Best for DEM/CAD)",
             ])
         else:
             self.profile_combo.addItems([
-                "Lossy Standard (Quality 25% - Small file)",
-                "Lossy High Quality (Quality 50%)",
-                "Lossless (Reversible)",
+                "Lossy Standard (Quality 25%, RLCP, Profile 1)",
+                "Lossy High Quality (Quality 50%, RLCP, Profile 1)",
+                "Lossless (Reversible, RLCP, Profile 1)",
             ])
 
     def browse_in(self):
@@ -280,6 +373,8 @@ class ECWConverterWindow(QWidget):
 
         target_epsg = self.epsg_edit.text().strip()
         worldfile = self.worldfile_chk.isChecked()
+        split_tiles = self.split_chk.isChecked()
+        max_tile_px = self.tile_spin.value()
 
         self.start_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
@@ -288,7 +383,8 @@ class ECWConverterWindow(QWidget):
 
         mode_info = f" | Reproject: {target_epsg}" if target_epsg else ""
         wf_info = " | WorldFile: ON" if worldfile else ""
-        self.append_log(f"Found {len(ecw_files)} ECW file(s){mode_info}{wf_info}. Starting...")
+        tile_info = f" | MaxTile: {max_tile_px}px" if split_tiles else ""
+        self.append_log(f"Found {len(ecw_files)} ECW file(s){mode_info}{wf_info}{tile_info}. Starting...")
 
         self.worker = ConversionWorker(
             ecw_files,
@@ -298,6 +394,8 @@ class ECWConverterWindow(QWidget):
             self.profile_combo.currentText(),
             worldfile,
             target_epsg,
+            split_tiles,
+            max_tile_px,
         )
         self.worker.log_signal.connect(self.append_log)
         self.worker.progress_signal.connect(self.progress.setValue)
@@ -315,6 +413,7 @@ class ECWConverterWindow(QWidget):
         self.start_btn.setEnabled(True)
         self.cancel_btn.setEnabled(False)
         self.worker = None
+
 
 if __name__ == "__main__":
     app = QApplication.instance()
