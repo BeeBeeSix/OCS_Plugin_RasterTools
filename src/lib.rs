@@ -40,6 +40,7 @@ pub mod mbtiles;
 pub mod sources;
 pub mod osm;
 pub mod tools;
+pub mod jp2;
 pub mod world;
 
 /// Reverse-DNS plugin id; also the folder name under `plugins/`.

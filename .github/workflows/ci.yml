@@ -20,3 +20,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release
       - run: cargo build --release
+
+  python-scripts:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ruff & PyQt6
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff PyQt6
+      - name: Lint & smoke-test ECW batch converter
+        shell: pwsh
+        run: |
+          ruff check .
+          $script = Get-ChildItem -Recurse -Filter "ecw_batch_converter.py" | Select-Object -First 1
+          if (-not $script) { throw "ecw_batch_converter.py not found" }
+          python -m py_compile $script.FullName
+          $env:PYTHONPATH = $script.DirectoryName
+          python -c "import ecw_batch_converter; print('Loaded Qt version:', ecw_batch_converter.QT_VER)"

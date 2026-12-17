@@ -11,6 +11,11 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 
 ## [Unreleased]
 
+### Added
+- **JPEG 2000 (`.jp2`)** support in `RT_ATTACH` (file picker, World file mode), `RT_FOLDER` and `RT_WORLD`: the
+  pixel size and the georeference are read from the JP2 header (**GeoJP2** `uuid` box, or **GMLJP2** origin +
+  offset vectors); no `.j2w` is needed (a `.j2w` beside the file is still used when the header has none).
+
 ## [0.13.0] - 2026-12-07
 ### Modified
 - Recompiled for Open CAD Studio v2026.49 (API plugin 46)

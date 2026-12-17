@@ -1,6 +1,6 @@
 //! Pixel size of a raster file read from its header — no decoding, no
 //! dependencies. Covers the formats Open CAD Studio displays: PNG, JPEG,
-//! GIF, BMP, TIFF and WebP.
+//! GIF, BMP, TIFF, WebP and JPEG 2000 (JP2).
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// Extensions offered in file pickers (lower case, no dot).
 pub const EXTENSIONS: &[&str] = &[
-    "png", "jpg", "jpeg", "jpe", "gif", "bmp", "dib", "tif", "tiff", "webp",
+    "png", "jpg", "jpeg", "jpe", "gif", "bmp", "dib", "tif", "tiff", "webp", "jp2",
 ];
 
 /// Whether a path names a raster file this plugin understands.
@@ -121,6 +121,12 @@ pub fn dims_from_reader<R: Read + Seek>(r: &mut R) -> io::Result<(u32, u32)> {
     }
     if head.starts_with(b"II*\0") || head.starts_with(b"MM\0*") {
         return tiff_dims(r, head[0] == b'I');
+    }
+    if crate::jp2::is_jp2(head) {
+        return crate::jp2::dims_from_reader(r);
+    }
+    if let Some(d) = crate::jp2::codestream_dims(head) {
+        return Ok(d);
     }
     if n >= 30 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP" {
         return webp_dims(head);

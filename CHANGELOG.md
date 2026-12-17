@@ -12,6 +12,12 @@ del rilascio.
 
 ## [Non rilasciato]
 
+### Aggiunto
+- Supporto **JPEG 2000 (`.jp2`)** in `RT_ATTACH` (selezione file, modo File world), `RT_FOLDER` e `RT_WORLD`:
+  dimensione in pixel e georeferenziazione si leggono dall'intestazione del JP2 (box `uuid` **GeoJP2**, oppure
+  origine + vettori di passo **GMLJP2**); non serve il `.j2w` (se l'intestazione non ha nulla, un `.j2w` accanto
+  al file viene comunque usato).
+
 ## [0.13.0] - 2026-12-07
 ### Modificato
 - Ricompilato per Open CAD Studio v2026.49 (API plugin 46)

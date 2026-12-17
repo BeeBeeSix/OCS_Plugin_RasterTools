@@ -120,9 +120,9 @@ pub fn find(image: &Path) -> Option<PathBuf> {
         .find_map(|c| entries.iter().find(|(_, s, x)| *s == stem && *x == c).map(|(p, _, _)| p.clone()))
 }
 
-/// Georeference of `image`: for a TIFF, the GeoTIFF tags in its own header
-/// (returned path = the image itself); otherwise — or when the TIFF carries
-/// none — the world file beside it.
+/// Georeference of `image`: for a TIFF, the GeoTIFF tags in its own header;
+/// for a JP2, its GeoJP2 / GMLJP2 header (returned path = the image itself);
+/// otherwise — or when the header carries none — the world file beside it.
 pub fn load(image: &Path) -> Result<(PathBuf, World), String> {
     let mut geo_err = None;
     let is_tiff = image
@@ -135,12 +135,22 @@ pub fn load(image: &Path) -> Result<(PathBuf, World), String> {
             Err(e) => geo_err = Some(e),
         }
     }
+    let is_jp2 = image.extension().is_some_and(|e| e.eq_ignore_ascii_case("jp2"));
+    if is_jp2 {
+        // GeoJP2 / GMLJP2 header; a .j2w beside the file is the fallback
+        match crate::jp2::read(image) {
+            Ok(Some(w)) => return Ok((image.to_path_buf(), w)),
+            Ok(None) => {}
+            Err(e) => geo_err = Some(e),
+        }
+    }
     let p = find(image).ok_or_else(|| {
         let ext = image.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
         let names: Vec<String> = candidate_exts(&ext).iter().map(|e| format!(".{e}")).collect();
-        let geo = match (&geo_err, is_tiff) {
-            (Some(e), _) => format!("; GeoTIFF header: {e}"),
-            (None, true) => " and no GeoTIFF tags in the file".to_string(),
+        let geo = match (&geo_err, is_tiff, is_jp2) {
+            (Some(e), _, _) => format!("; header: {e}"),
+            (None, true, _) => " and no GeoTIFF tags in the file".to_string(),
+            (None, _, true) => " and no GeoJP2 / GMLJP2 header in the file".to_string(),
             _ => String::new(),
         };
         format!("no world file ({}) beside the image{geo}", names.join(" / "))

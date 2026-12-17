@@ -1,6 +1,6 @@
 # Push a tag `v*` to publish a release the Open CAD Studio Plugin Manager
 # can install: one library per platform (the platform in the asset name)
-# plus plugin.toml.
+# plus plugin.toml, along with the standalone ECW Batch Converter scripts.
 name: Release
 
 on:
@@ -44,8 +44,28 @@ jobs:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
+  package-scripts:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Stage ECW Batch Converter zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path stage-scripts, dist | Out-Null
+          if (Test-Path scripts) {
+            Copy-Item scripts\* stage-scripts\ -Recurse
+          } else {
+            Copy-Item ecw_batch_converter.py, launch_ecw_converter.bat stage-scripts\ -ErrorAction SilentlyContinue
+          }
+          if (Test-Path README.md) { Copy-Item README.md stage-scripts\ }
+          Compress-Archive -Path stage-scripts\* -DestinationPath dist\ECW_Batch_Converter-Windows.zip -Force
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ECW_Batch_Converter-Windows.zip
+          path: dist/ECW_Batch_Converter-Windows.zip
+
   release:
-    needs: build
+    needs: [build, package-scripts]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
