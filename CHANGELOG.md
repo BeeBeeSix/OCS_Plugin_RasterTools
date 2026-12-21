@@ -12,6 +12,10 @@ del rilascio.
 
 ## [Non rilasciato]
 
+## [0.14.0] - 2026-12-22
+### Modificato
+- Ricompilato per Open CAD Studio v2026.52 (API plugin 81)
+
 ### Aggiunto
 - Supporto **JPEG 2000 (`.jp2`)** in `RT_ATTACH` (selezione file, modo File world), `RT_FOLDER` e `RT_WORLD`:
   dimensione in pixel e georeferenziazione si leggono dall'intestazione del JP2 (box `uuid` **GeoJP2**, oppure

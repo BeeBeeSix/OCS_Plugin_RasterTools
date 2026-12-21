@@ -1,7 +1,7 @@
 # opencad-raster-plugin — Raster Tools per Open CAD Studio
 
 [English](README.md) · **Italiano**
-- Rebuilt for Open CAD Studio v2026.49 (plugin API 46)
+- Rebuilt for Open CAD Studio v2026.52 (plugin API 81)
 
 > Progetto in bozza Viene fornito senza alcuna garanzia (vedi la licenza GPL-3.0) (vedi la licenza GPL-3.0):
 > prima di usarlo su lavori reali, fai una copia dei tuoi disegni.
