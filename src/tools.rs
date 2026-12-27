@@ -1405,12 +1405,12 @@ impl AttachDialog {
                      collegato. Con un PDF (es. estratto di mappa) l'immagine contenuta viene \
                      salvata accanto come <nome>_pdf.png. Mappa catastale da PDF a 300 DPI, \
                      scala 1:2000, unità metri: dimensioni reali. Con \"File world\" l'immagine \
-                     va subito dove dice il suo .pgw/.tfw/.jgw (nessun clic).",
+                     va subito dove dice il suo .pgw/.tfw/.jgw/.eww o l'intestazione ECW (nessun clic).",
                     "The image goes on the chosen layer (RASTER is created if missing) and behind \
                      the drawing, with its bottom-left corner at the given point. The file stays \
                      linked. With a PDF (e.g. a map extract) its picture is saved next to it as \
                      <name>_pdf.png. A map PDF at 300 DPI, scale 1:2000, metres: real size. With \"World file\" the \
-                     image goes straight where its .pgw/.tfw/.jgw says (no click)."
+                     image goes straight where its .pgw/.tfw/.jgw/.eww or ECW header says (no click)."
                 )
                 .into(),
             ))

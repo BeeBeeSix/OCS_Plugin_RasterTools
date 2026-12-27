@@ -1,6 +1,6 @@
 [package]
 name = "opencad-raster-plugin"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 description = "Raster Tools add-on for Open CAD Studio — rectangular clip / hole / split, resize (drag, size, DPI), relink and find moved GIF/JPG/PNG/BMP/TIFF/WebP images."
 license = "GPL-3.0-only"
@@ -23,11 +23,13 @@ crate-type = ["cdylib", "rlib"]
 # tag's commit (`git ls-remote --tags https://github.com/HakanSeven12/OpenCADStudio`)
 # and update `api_version` in plugin.toml to the API_VERSION it exports.
 
-  # v2026.52 (Plugin API 81)
-  ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "a9f1cba740f1cf0665d356f4d4ab710a8258600b", features = ["host"] }
-  # plugin.toml: api_version = 81
+# commit 6dd47a68331d (Plugin API 104)
+ocs_plugin_api = { git = "https://github.com/BeeBeeSix/MyOpenCADStudio", rev = "6dd47a68331d3046129bef4ca608060fd2b15439", features = ["host"] }
+# plugin.toml: api_version = 104
   
 serde_json = "1"
+# ECW header (size, placement): the same decoder and revision as Open CAD Studio.
+ecw2tiff = { git = "https://github.com/itamarwe/ecw2tiff.git", rev = "20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b", default-features = false }
 # Decode the image files (same decoders as Open CAD Studio) and write the
 # transparent PNG copy for RT_TRANSP.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
@@ -52,3 +54,7 @@ codegen-units = 1
 strip = "debuginfo"
 
 [workspace]
+
+[dev-dependencies]
+# the encoding of the plugin link (tests/wire.rs)
+bincode = "1"

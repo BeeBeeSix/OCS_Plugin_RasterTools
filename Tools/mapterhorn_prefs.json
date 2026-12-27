@@ -1,0 +1,23 @@
+{
+  "base_map": "OpenTopo",
+  "auto_utm": false,
+  "epsg_text": "3857",
+  "zoom": 17,
+  "step": 6,
+  "min_rl": 0.0,
+  "mask_flat_water": false,
+  "surf_name": "Mapterhorn_EG",
+  "export_landxml": false,
+  "out_path": "C:\\Users\\%username%\\OCS\\Mapterhorn_Surface.xml",
+  "export_hillshade": false,
+  "hillshade_path": "C:\\Users\\%username%\\OCS\\hillshade.tif",
+  "export_color_relief": false,
+  "color_relief_path": "C:\\Users\\%username%\\OCS\\ColorRelief.tif",
+  "export_contours": false,
+  "contour_interval": 1.0,
+  "contours_path": "C:\\Users\\%username%\\OCS\\Terrain.dxf",
+  "export_ortho": true,
+  "ortho_url": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+  "ortho_pixel_m": 500.0,
+  "ortho_path": "C:\\Users\\%username%\\OCS\\Orthofile.tif"
+}

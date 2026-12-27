@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Northland Aerials",
+    "url": "https://tiles-cdn.koordinates.com/services;key=###########/tiles/v4/layer=120064/EPSG:3857/{z}/{x}/{y}.png",
+    "pixel_size_m": 0.3
+  },
+  {
+    "name": "Bathy_Charts_NorthIsland",
+    "url": "https://tiles-cdn.koordinates.com/services;key=###########/tiles/v4/set=4758/EPSG:3857/{z}/{x}/{y}.png",
+    "pixel_size_m": 2.0
+  },
+  {
+    "name": "NZTopo50",
+    "url": "https://tiles-cdn.koordinates.com/services;key=###########/tiles/v4/layer=50767/EPSG:3857/{z}/{x}/{y}.png",
+    "pixel_size_m": 4.23333
+  },
+  {
+    "name": "OpenTopo",
+    "url": "https://opentopomap.org/{z}/{x}/{y}.png",
+    "pixel_size_m": 5
+  },
+  {
+    "name": "Google",
+    "url": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+    "pixel_size_m": 1
+  },
+  {
+    "name": "MapTilerTerrain",
+    "url": "https://api.maptiler.com/maps/topo-v4/256/{z}/{x}/{y}.png?key=###########",
+    "pixel_size_m": 0.2
+  },
+  {
+    "name": "MapTilerOcean",
+    "url": "https://api.maptiler.com/maps/ocean-v4/{z}/{x}/{y}.png?key=###########",
+    "pixel_size_m": 0.2
+  },
+  {
+    "name": "MapTilerLandscape",
+    "url": "https://api.maptiler.com/maps/landscape-v4/256/{z}/{x}/{y}.png?key=###########",
+    "pixel_size_m": 0.2
+  },
+  {
+    "name": "ArcOnline",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    "pixel_size_m": 0.05
+  }
+]

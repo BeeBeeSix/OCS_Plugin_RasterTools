@@ -1020,10 +1020,10 @@ fn attach_place(host: &mut dyn HostApi, args: &[&str]) {
         _ => {
             host.push_error(&tr!(
                 format!(
-                    "RT_ATTACH: \"{}\" non è un'immagine GIF, JPG, PNG, BMP, TIFF o WebP leggibile.",
+                    "RT_ATTACH: \"{}\" non è un'immagine GIF, JPG, PNG, BMP, TIFF, WebP o ECW leggibile.",
                     file_name_only(&path)
                 ),
-                format!("RT_ATTACH: \"{}\" is not a readable GIF, JPG, PNG, BMP, TIFF or WebP image.", file_name_only(&path))
+                format!("RT_ATTACH: \"{}\" is not a readable GIF, JPG, PNG, BMP, TIFF, WebP or ECW image.", file_name_only(&path))
             ));
             return;
         }
@@ -2080,6 +2080,13 @@ fn transp_source(host: &mut dyn HostApi, h: Handle) -> Option<(RasterImage, Path
         return None;
     };
     match resolve(&img.file_path, dwg_dir(host).as_deref()) {
+        Some(p) if crate::ecw::is_ecw(&p) => {
+            host.push_error(tr!(
+                "RT_TRANSP: il colore trasparente non è disponibile per le immagini ECW.",
+                "RT_TRANSP: transparent colour is not available for ECW images."
+            ));
+            None
+        }
         Some(p) => Some((img, p)),
         None => {
             let path = img.file_path.clone();

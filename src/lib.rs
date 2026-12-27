@@ -1,5 +1,5 @@
 //! Raster Tools — an external Open CAD Studio add-on for raster images
-//! (GIF, JPG, PNG, BMP, TIFF, WebP) referenced by a drawing.
+//! (GIF, JPG, PNG, BMP, TIFF, WebP, ECW) referenced by a drawing.
 //!
 //! * rectangular clip: keep a window, cut a hole, or split a piece off into
 //!   its own image entity;
@@ -33,6 +33,7 @@ pub mod geo;
 pub mod geoframe;
 pub mod rangeio;
 pub mod cog;
+pub mod ecw;
 pub mod stac;
 pub mod mvt;
 pub mod pmtiles;
@@ -51,7 +52,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: PLUGIN_ID,
     name: "Raster Tools",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Raster images (GIF, JPG, PNG, BMP, TIFF, WebP): insert, clip with a rectangle, polygon \
+    description: "Raster images (GIF, JPG, PNG, BMP, TIFF, WebP, ECW): insert, clip with a rectangle, polygon \
                   or polyline, cut holes and split pieces, resize on screen or by size/DPI, change the \
                   file path and find moved files. English and Italian.",
     api_version: ApiVersion::CURRENT,

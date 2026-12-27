@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// Extensions offered in file pickers (lower case, no dot).
 pub const EXTENSIONS: &[&str] = &[
-    "png", "jpg", "jpeg", "jpe", "gif", "bmp", "dib", "tif", "tiff", "webp", "jp2",
+    "png", "jpg", "jpeg", "jpe", "gif", "bmp", "dib", "tif", "tiff", "webp", "jp2", "ecw",
 ];
 
 /// Whether a path names a raster file this plugin understands.
@@ -82,6 +82,9 @@ fn bad(msg: &str) -> io::Error {
 
 /// `(width, height)` in pixels of the image at `path`.
 pub fn read_dims(path: &Path) -> io::Result<(u32, u32)> {
+    if crate::ecw::is_ecw(path) {
+        return crate::ecw::dims(path);
+    }
     let mut r = BufReader::new(File::open(path)?);
     dims_from_reader(&mut r)
 }

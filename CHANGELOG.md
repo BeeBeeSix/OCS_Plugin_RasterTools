@@ -12,6 +12,13 @@ del rilascio.
 
 ## [Non rilasciato]
 
+### Aggiunto
+- Immagini **ECW** in `RT_ATTACH`, `RT_FOLDER`, `RT_WORLD`, `RT_PATH` e `RT_FIND`: posizione dall'intestazione del file, altrimenti da `.eww` / `.ecww` / `.wld`.
+- `RT_TRANSP` non è disponibile per le immagini ECW.
+
+### Modificato
+- Compilato per il ramo principale di Open CAD Studio (commit `31302e8c`, API plugin 98): non funziona con la v2026.52.
+
 ## [0.14.0] - 2026-12-22
 ### Modificato
 - Ricompilato per Open CAD Studio v2026.52 (API plugin 81)

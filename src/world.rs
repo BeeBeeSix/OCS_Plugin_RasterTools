@@ -144,6 +144,15 @@ pub fn load(image: &Path) -> Result<(PathBuf, World), String> {
             Err(e) => geo_err = Some(e),
         }
     }
+    let is_ecw = crate::ecw::is_ecw(image);
+    if is_ecw {
+        // placement in the ECW header; a .eww beside the file is the fallback
+        match crate::ecw::read(image) {
+            Ok(Some(w)) => return Ok((image.to_path_buf(), w)),
+            Ok(None) => {}
+            Err(e) => geo_err = Some(e),
+        }
+    }
     let p = find(image).ok_or_else(|| {
         let ext = image.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
         let names: Vec<String> = candidate_exts(&ext).iter().map(|e| format!(".{e}")).collect();
@@ -151,6 +160,7 @@ pub fn load(image: &Path) -> Result<(PathBuf, World), String> {
             (Some(e), _, _) => format!("; header: {e}"),
             (None, true, _) => " and no GeoTIFF tags in the file".to_string(),
             (None, _, true) => " and no GeoJP2 / GMLJP2 header in the file".to_string(),
+            _ if is_ecw => " and no placement in the ECW header".to_string(),
             _ => String::new(),
         };
         format!("no world file ({}) beside the image{geo}", names.join(" / "))
