@@ -10,7 +10,8 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 **[Unreleased]** into the new version when a release is made.
 
 ## [Unreleased]
-
+### Modified
+- Recompiled for Open CAD Studio v2026.53 (API plugin 108)
 ### Added
 - **ECW** images in `RT_ATTACH`, `RT_FOLDER`, `RT_WORLD`, `RT_PATH` and `RT_FIND`: placement from the file header, otherwise from `.eww` / `.ecww` / `.wld`.
 - `RT_TRANSP` is not available for ECW images.

@@ -11,6 +11,8 @@ lo script `scripts/release.ps1` le sposta nella nuova versione al momento
 del rilascio.
 
 ## [Non rilasciato]
+### Modificato
+- Ricompilato per Open CAD Studio v2026.53 (API plugin 108)
 
 ### Aggiunto
 - Immagini **ECW** in `RT_ATTACH`, `RT_FOLDER`, `RT_WORLD`, `RT_PATH` e `RT_FIND`: posizione dall'intestazione del file, altrimenti da `.eww` / `.ecww` / `.wld`.

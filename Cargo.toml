@@ -23,9 +23,9 @@ crate-type = ["cdylib", "rlib"]
 # tag's commit (`git ls-remote --tags https://github.com/HakanSeven12/OpenCADStudio`)
 # and update `api_version` in plugin.toml to the API_VERSION it exports.
 
-# commit 6dd47a68331d (Plugin API 104)
-ocs_plugin_api = { git = "https://github.com/BeeBeeSix/MyOpenCADStudio", rev = "6dd47a68331d3046129bef4ca608060fd2b15439", features = ["host"] }
-# plugin.toml: api_version = 104
+# v2026.53 (Plugin API 108)
+ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "ee68090f69da8216cb73d8d25d8a2f1caef09f03", features = ["host"] }
+# plugin.toml: api_version = 108
   
 serde_json = "1"
 # ECW header (size, placement): the same decoder and revision as Open CAD Studio.
