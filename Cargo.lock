@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "acadrust"
-version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=198c1e27763f089f3d9f2884ed02c6fd0c601ff2#198c1e27763f089f3d9f2884ed02c6fd0c601ff2"
+version = "0.7.0"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=487994898f5a89fea33dc9148ddea12d6dd681e4#487994898f5a89fea33dc9148ddea12d6dd681e4"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -876,7 +876,7 @@ dependencies = [
 [[package]]
 name = "ocs_plugin_api"
 version = "0.2.1"
-source = "git+https://github.com/BeeBeeSix/MyOpenCADStudio?rev=6dd47a68331d3046129bef4ca608060fd2b15439#6dd47a68331d3046129bef4ca608060fd2b15439"
+source = "git+https://github.com/HakanSeven12/OpenCADStudio?rev=ee68090f69da8216cb73d8d25d8a2f1caef09f03#ee68090f69da8216cb73d8d25d8a2f1caef09f03"
 dependencies = [
  "bincode",
  "cargo-lock",
@@ -912,7 +912,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "opencad-raster-plugin"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "bincode",
  "ecw2tiff",
@@ -930,7 +930,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=e7622d94b8cccbbcfdd543c565f88cee3fe83467#e7622d94b8cccbbcfdd543c565f88cee3fe83467"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=1f567f0d2d0f875c38209176cda6eebb756a6fc1#1f567f0d2d0f875c38209176cda6eebb756a6fc1"
 dependencies = [
  "acadrust",
  "serde",

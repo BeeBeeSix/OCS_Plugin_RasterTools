@@ -10,6 +10,8 @@ release notes are taken from). `scripts/release.ps1` moves the entries under
 **[Unreleased]** into the new version when a release is made.
 
 ## [Unreleased]
+
+## [0.15.0] - 2026-12-28
 ### Modified
 - Recompiled for Open CAD Studio v2026.53 (API plugin 108)
 ### Added

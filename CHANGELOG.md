@@ -11,6 +11,8 @@ lo script `scripts/release.ps1` le sposta nella nuova versione al momento
 del rilascio.
 
 ## [Non rilasciato]
+
+## [0.15.0] - 2026-12-28
 ### Modificato
 - Ricompilato per Open CAD Studio v2026.53 (API plugin 108)
 
